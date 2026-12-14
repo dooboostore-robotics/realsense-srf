@@ -1,9 +1,10 @@
 # realsense-srf
 
-Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboostore-develop/srf), the ROS 2–style C++ robotics framework. Developed and tested on the D435.
+Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework. Developed and tested on the D435.
 
 | Layer | Class / header | What it does |
 |---|---|---|
+| **Node** | `realsense_srf::RealSenseNode` | **The one thing to create.** Starts the camera, creates the sensor below and registers it with `context.sensors()`; unregisters on destruction. Configured through srf parameters. |
 | Device | `realsense_srf::RealSenseDevice` | Streams color + depth through librealsense2. A worker thread decimates color and JPEG-encodes it, keeps depth as raw 16UC1 mm, and holds only the latest frame of each. |
 | Device interface | `realsense_srf::RealSenseCamera` | What the sensor node talks to. Implement it to plug in a simulator stand-in. |
 | Sensor node | `realsense_srf::RealSenseSensor` | An `srf::sensor::Sensor` that publishes color and depth `srf::msgs::Image` topics and a `DiagnosticArray` once a second. |
@@ -25,14 +26,14 @@ Images carry the capture time (system time; librealsense global time when the ca
 ## Requirements
 
 - C++20, CMake ≥ 3.25
-- [srf](https://github.com/dooboostore-develop/srf) (`srf::core`)
+- [srf](https://github.com/dooboostore-robotics/srf) (`srf::core`)
 - libjpeg (`find_package(JPEG)`)
 - librealsense2 for the real device (optional at build time)
 
 ## Use it in your srf project
 
 ```bash
-git submodule add https://github.com/dooboostore-develop/realsense-srf.git realsense-srf
+git submodule add https://github.com/dooboostore-robotics/realsense-srf.git realsense-srf
 ```
 
 ```cmake
@@ -47,14 +48,23 @@ endif()
 
 ```cpp
 #include "realsense_srf/realsense_device.hpp"
-#include "realsense_srf/realsense_sensor.hpp"
+#include "realsense_srf/realsense_node.hpp"
 
-realsense_srf::RealSenseDevice::Options options;   // defaults below
-realsense_srf::RealSenseDevice camera(options);
-camera.start();
-realsense_srf::RealSenseSensor images(context, camera);
-sensors.add(images, "realsense", 1.0 / 30.0);      // srf::sensor::SensorManager
+realsense_srf::RealSenseDevice::Options options;   // device defaults below
+realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseDevice>(options));
+// ...create your other nodes, then run the hardware loops once:
+context.sensors().start();
 ```
+
+That's it: the node publishes the topics above. Override names and rates with srf parameters (second and third constructor arguments are the node name and a parameter map):
+
+| Parameter | Default |
+|---|---|
+| `color_topic` / `depth_topic` | `camera/color/image_raw` / `camera/depth/image_rect_raw` |
+| `color_frame` / `depth_frame` | `camera_color_optical_frame` / `camera_depth_optical_frame` |
+| `diagnostics_topic` | `diagnostics` |
+| `period` | `1/30` s — how often new frames are picked up |
+| `depth_period` | `0.2` s — depth publish interval |
 
 ### `RealSenseDevice::Options`
 
@@ -86,7 +96,7 @@ Executables that link `realsense_srf::device` get an rpath to librealsense2, so 
 
 ## Simulator
 
-Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand it to the same `RealSenseSensor`. `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
+Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand a reference to the same `RealSenseNode` (`RealSenseNode node(context, my_sim_camera);` — borrowed, not owned). `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
 
 ## Build and test on its own
 
@@ -99,8 +109,8 @@ ctest --test-dir build
 ## Layout
 
 ```
-include/realsense_srf/  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
-src/                    realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp
+include/realsense_srf/  realsense_node.hpp  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
+src/                    realsense_node.cpp  realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp
 tests/                  test_align_depth.cpp
 ```
 

@@ -3,7 +3,7 @@ project(realsense_srf VERSION 0.1.0 LANGUAGES CXX)
 
 # srf::core comes from the parent project, or from SRF_DIR when this repo is built on its own.
 if(NOT TARGET srf::core)
-  set(SRF_DIR "" CACHE PATH "Path to a checkout of https://github.com/dooboostore-develop/srf")
+  set(SRF_DIR "" CACHE PATH "Path to a checkout of https://github.com/dooboostore-robotics/srf")
   if(NOT SRF_DIR)
     message(FATAL_ERROR "realsense_srf needs srf: configure with -DSRF_DIR=/path/to/srf, or add srf/engine before this project")
   endif()
@@ -23,6 +23,7 @@ option(REALSENSE_SRF_BUILD_TESTS "Build realsense_srf tests" ${PROJECT_IS_TOP_LE
 # Needs no librealsense2, so a simulator can implement RealSenseCamera and reuse the node.
 find_package(JPEG REQUIRED)
 add_library(realsense_srf STATIC
+  src/realsense_node.cpp
   src/realsense_sensor.cpp
   src/frame_encode.cpp)
 add_library(realsense_srf::realsense_srf ALIAS realsense_srf)
