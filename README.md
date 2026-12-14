@@ -7,7 +7,7 @@ Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboo
 | **Node** | `realsense_srf::RealSenseNode` | **The one thing to create.** Starts the camera, creates the sensor below and registers it with `context.sensors()`; unregisters on destruction. Configured through srf parameters. |
 | Device | `realsense_srf::RealSenseDevice` | Streams color + depth through librealsense2. A worker thread decimates color and JPEG-encodes it, keeps depth as raw 16UC1 mm, and holds only the latest frame of each. |
 | Device interface | `realsense_srf::RealSenseCamera` | What the sensor node talks to. Implement it to plug in a simulator stand-in. |
-| Sensor node | `realsense_srf::RealSenseSensor` | An `srf::sensor::Sensor` that publishes color and depth `srf::msgs::Image` topics and a `DiagnosticArray` once a second. |
+| Sensor node | `realsense_srf::RealSenseSensor` | An `srf_engine::sensor::Sensor` that publishes color and depth `srf_engine::msgs::Image` topics and a `DiagnosticArray` once a second. |
 | Frame helpers | `frame_encode.hpp` | JPEG encoding (libjpeg) and nearest-neighbour decimation for RGB and Z16 buffers. |
 | Depth helpers | `align_depth.hpp` | Header-only: re-project depth into the color camera (`align_depth_to_color`) and model the D435 stereo shadow (`stereo_shadow`). Unit-tested. |
 | Depth processing | `realsense_srf::DepthProcessorNode`, `depth_processing.hpp` | Optional second node: masks the robot's own pixels, limits range, fits the floor to correct the camera pose, drops the robot's body, fills small gaps and aligns depth to color — each step a parameter you can switch at runtime. See [Depth processing](#depth-processing). |
@@ -41,7 +41,7 @@ realsense_srf::DepthProcessorNode depth(context, "depth_processor", {
     {"body_filter", true}, {"body_box", std::vector<double>{-0.22, 0.09, 0.16}},  // x_min, x_max, |y| in base_link
 });
 // Robot-specific pixels whose shape changes at runtime (e.g. a gripper): give them per frame
-depth.set_mask_provider([&](const srf::Buffer& tf, double stamp) { return my_gripper_polygons(tf, stamp); });
+depth.set_mask_provider([&](const srf_engine::Buffer& tf, double stamp) { return my_gripper_polygons(tf, stamp); });
 ```
 
 | Parameter (default) | Step |
@@ -100,7 +100,7 @@ The driver needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine
 ### 4. Build
 
 ```bash
-cmake --build build -j
+cmake --build build -j 4
 ```
 
 ### 5. Test
@@ -121,7 +121,7 @@ This runs `DepthProcessorNode` on synthetic depth and color frames with a TF tre
 
 ### 7. Use it in your project
 
-With CMake's FetchContent — nothing to clone by hand (srf-engine comes along unless your project already has `srf::core`):
+With CMake's FetchContent — nothing to clone by hand (srf-engine comes along unless your project already has `srf_engine::srf_engine`):
 
 ```cmake
 cmake_minimum_required(VERSION 3.25)
@@ -163,7 +163,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 - **`librealsense2 not found — device disabled`** — expected without the SDK. If it is installed somewhere CMake and pkg-config don't look, pass `-DREALSENSE_SRF_LIBREALSENSE_ROOT=/path/to/prefix`.
 - **The camera does not start (logged at start)** — the requested stream size/rate is not supported by your camera; change `RealSenseDevice::Options` (see below).
 - **Strange errors after switching compilers or CMake versions** — configure into a new build directory or delete `build/`.
-- **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once. Use `cmake --build build -j 4`, or configure with `-G Ninja`, which picks a sensible number by itself.
+- **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once, which is why the build commands here say `-j 4`. Raise the number if you have more cores and RAM (about 1 GB per job), or configure with `-G Ninja`, which picks a sensible number by itself.
 
 ## Use it in your srf project
 
@@ -229,9 +229,9 @@ When a `DepthProcessorNode` runs, the web panel also shows its steps with an on/
 | Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_srf_tui_plugin.hpp`) | `realsense_srf::viz::register_tui_plugin(registry);` | `realsense` (tab "RealSense") |
 | Web | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (panel "RealSense") |
 
-Each `register_*_plugin` takes an optional status name — the node's `diagnostics_name`, default `"RealSense D435"` (the web one takes `RealSenseWebOptions{status_name, depth_processor, processed_topic}`). The web plugin is a `srf::viz_web::VizWebPlugin`: its `configure()` adds this repo's `viz/web/www` (holding `plugins/realsense.js`) to the gateway's static folders, so the app needs no copy of the JS.
+Each `register_*_plugin` takes an optional status name — the node's `diagnostics_name`, default `"RealSense D435"` (the web one takes `RealSenseWebOptions{status_name, depth_processor, processed_topic}`). The web plugin is a `srf_viz::web::VizWebPlugin`: its `configure()` adds this repo's `viz/web/www` (holding `plugins/realsense.js`) to the gateway's static folders, so the app needs no copy of the JS.
 
-Each library is built only where its srf-viz target exists (`srf::viz`, `srf::viz_tui`, `srf::viz_web`). The viewer apps are built inside the srf-viz build, which does not add this driver, so an app viewer adds `viz/` itself — adding it more than once is safe:
+Each library is built only where its srf-viz target exists (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`). The viewer apps are built inside the srf-viz build, which does not add this driver, so an app viewer adds `viz/` itself — adding it more than once is safe:
 
 ```cmake
 add_subdirectory(<path>/realsense-srf/viz ${CMAKE_CURRENT_BINARY_DIR}/realsense_srf_viz)
