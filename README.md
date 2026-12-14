@@ -56,51 +56,117 @@ depth.set_mask_provider([&](const srf::Buffer& tf, double stamp) { return my_gri
 
 Every step is a node parameter, so it can be switched while running (parameter services, `srf param set`, or the RealSense viewer panel). The node also publishes a `"RealSense depth processing"` diagnostics status. It only reads topics and TF, so it runs the same on the real camera, a simulator stand-in and a played-back bag. The functions behind it (`process_depth`, `fit_floor`, `fill_depth_gaps`) are pure and can be used without the node.
 
-## Quick start
+## Getting started
 
-One command line — srf-engine is fetched automatically on the first configure if it is not next to this repo:
+Copy the blocks in order. Each one was run as written on macOS and on clean Ubuntu 24.04 and 26.04 machines — no camera needed.
+
+### 1. Prerequisites
+
+CMake 3.25 or newer, a C++20 compiler, git, zlib (for srf-engine) and libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) is optional: only the real camera device (`realsense_srf::device`) needs it — without it everything else builds, including the node, the depth processing and the tests.
+
+**macOS** — the Xcode Command Line Tools (compiler, git, zlib) and [Homebrew](https://brew.sh):
 
 ```bash
-# system packages: libjpeg (+ librealsense2 for the real camera; without it everything but the device builds)
-brew install jpeg-turbo librealsense      # macOS
-sudo apt install libjpeg-dev librealsense2-dev   # Ubuntu (librealsense2 from Intel's apt repository)
-git clone https://github.com/dooboostore-robotics/realsense-srf.git && cd realsense-srf
-cmake -S . -B build && cmake --build build -j && ctest --test-dir build
+xcode-select --install
+brew install cmake jpeg-turbo
 ```
 
-## Requirements
+Optional, for a real D435: `brew install librealsense`.
 
-- C++20, CMake ≥ 3.25
-- [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf::core`)
-- libjpeg (`find_package(JPEG)`)
-- librealsense2 for the real device (optional at build time)
+**Ubuntu 24.04 / 26.04**:
 
-## Use it in your srf project
+```bash
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libjpeg-dev
+```
+
+Optional, for a real D435: `librealsense2-dev` from Intel's apt repository — see the [librealsense Linux install guide](https://github.com/IntelRealSense/librealsense/blob/master/doc/distribution_linux.md). The steps below were run without it.
+
+Tested with Apple Clang 21 (Xcode 27) + CMake 3.28 on macOS, GCC 13 + CMake 3.28 (Ubuntu 24.04) and GCC 15 + CMake 4.2 (Ubuntu 26.04).
+
+### 2. Get the source
+
+```bash
+git clone https://github.com/dooboostore-robotics/realsense-srf.git && cd realsense-srf
+```
+
+### 3. Configure
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+The driver needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine). If a checkout sits next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) it is used; otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`), so it needs network access. It prints `realsense_srf: device enabled (librealsense2)` or `librealsense2 not found — device disabled (interface and node still build)`. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
+
+### 4. Build
+
+```bash
+cmake --build build -j
+```
+
+### 5. Test
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+You should see `100% tests passed, 0 tests failed out of 1` (`realsense_srf_tests`: depth→color alignment, stereo shadow, floor fitting, gap filling, the depth processor node).
+
+### 6. Try it
+
+```bash
+SRF_TEST_FILTER=depth_processor ./build/realsense_srf_tests
+```
+
+This runs `DepthProcessorNode` on synthetic depth and color frames with a TF tree, the way it runs on the robot, and checks the processed depth image and its pose report. You should see `[ OK ] depth_processor_node_publishes_processed_depth` and `all tests passed (1 ran)`. With librealsense2 installed and a D435 plugged in, create `RealSenseNode` with `RealSenseDevice` as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+
+### 7. Use it in your project
 
 With CMake's FetchContent — nothing to clone by hand (srf-engine comes along unless your project already has `srf::core`):
 
 ```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_robot LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+
 include(FetchContent)
-FetchContent_Declare(realsense_srf GIT_REPOSITORY https://github.com/dooboostore-robotics/realsense-srf.git GIT_TAG main)
+FetchContent_Declare(realsense_srf GIT_REPOSITORY https://github.com/dooboostore-robotics/realsense-srf.git GIT_TAG main GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(realsense_srf)
-target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
-```
 
-Or as a git submodule next to srf-engine (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does):
-
-```bash
-git submodule add https://github.com/dooboostore-robotics/realsense-srf.git realsense-srf
-```
-
-```cmake
-add_subdirectory(../srf-engine srf_engine_build)
-add_subdirectory(../realsense-srf realsense_srf_build)
+add_executable(my_robot main.cpp)
 target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 if(TARGET realsense_srf::device)              # librealsense2 was found
   target_link_libraries(my_robot PRIVATE realsense_srf::device)
   target_compile_definitions(my_robot PRIVATE MY_ROBOT_HAS_REALSENSE=1)
 endif()
 ```
+
+Or as git submodules under `libs/` (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does), engine first:
+
+```bash
+git submodule add https://github.com/dooboostore-robotics/srf-engine.git libs/srf-engine
+git submodule add https://github.com/dooboostore-robotics/realsense-srf.git libs/realsense-srf
+```
+
+```cmake
+add_subdirectory(libs/srf-engine)
+add_subdirectory(libs/realsense-srf)
+target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
+```
+
+`GIT_TAG main` follows the latest commit; pin a commit hash for reproducible builds. The code to create the node is in the next section.
+
+### 8. Troubleshooting
+
+- **`CMake 3.25 or higher is required`** — your CMake is too old (Ubuntu 22.04 ships 3.22). Install a newer one from [Kitware's APT repository](https://apt.kitware.com/) or with `pip install cmake`.
+- **The first configure hangs or fails at `srf_engine`** — it is cloning srf-engine from GitHub. Check the network/proxy, or clone it yourself next to this repo (`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`) and configure again.
+- **`Could NOT find JPEG`** — install `jpeg-turbo` (macOS) / `libjpeg-dev` (Ubuntu). With a CMake that is not from Homebrew, also pass `-DCMAKE_PREFIX_PATH="$(brew --prefix jpeg-turbo)"`.
+- **`librealsense2 not found — device disabled`** — expected without the SDK. If it is installed somewhere CMake and pkg-config don't look, pass `-DREALSENSE_SRF_LIBREALSENSE_ROOT=/path/to/prefix`.
+- **The camera does not start (logged at start)** — the requested stream size/rate is not supported by your camera; change `RealSenseDevice::Options` (see below).
+- **Strange errors after switching compilers or CMake versions** — configure into a new build directory or delete `build/`.
+
+## Use it in your srf project
+
+Add the library to your build as in [Getting started › 7](#7-use-it-in-your-project), then create the node:
 
 ```cpp
 #include "realsense_srf/realsense_device.hpp"
@@ -176,14 +242,6 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which b
 ## Simulator
 
 Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand a reference to the same `RealSenseNode` (`RealSenseNode node(context, my_sim_camera);` — borrowed, not owned). `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
-
-## Build and test on its own
-
-```bash
-cmake -S . -B build          # srf-engine: next to this repo, -DSRF_ENGINE_DIR=/path, or fetched from GitHub (-DSRF_ENGINE_GIT_TAG=main)
-cmake --build build -j
-ctest --test-dir build
-```
 
 ## Layout
 
