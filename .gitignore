@@ -3,3 +3,6 @@ build-*/
 cmake-build-*/
 compile_commands.json
 .DS_Store
+.idea/
+.vscode/
+__pycache__/

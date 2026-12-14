@@ -26,7 +26,7 @@ Images carry the capture time (system time; librealsense global time when the ca
 ## Requirements
 
 - C++20, CMake ≥ 3.25
-- [srf](https://github.com/dooboostore-robotics/srf) (`srf::core`)
+- [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf::core`)
 - libjpeg (`find_package(JPEG)`)
 - librealsense2 for the real device (optional at build time)
 
@@ -37,7 +37,7 @@ git submodule add https://github.com/dooboostore-robotics/realsense-srf.git real
 ```
 
 ```cmake
-add_subdirectory(../srf/engine srf_build)
+add_subdirectory(../srf-engine srf_engine_build)
 add_subdirectory(../realsense-srf realsense_srf_build)
 target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 if(TARGET realsense_srf::device)              # librealsense2 was found
@@ -101,7 +101,7 @@ Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseIm
 ## Build and test on its own
 
 ```bash
-cmake -S . -B build -DSRF_DIR=/path/to/srf
+cmake -S . -B build          # finds srf-engine next to this repo, or -DSRF_ENGINE_DIR=/path/to/srf-engine
 cmake --build build -j
 ctest --test-dir build
 ```
