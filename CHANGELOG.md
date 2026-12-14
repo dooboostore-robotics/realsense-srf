@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- One-step build: when srf-engine is not next to the repo, CMake fetches it from GitHub (`SRF_ENGINE_GIT_TAG`, default `main`); README "Quick start" and FetchContent usage.
+- Depth processing: `realsense_srf::DepthProcessorNode` and the pure functions behind it (`depth_processing.hpp`: `process_depth`, `fit_floor`, `fill_depth_gaps`) — mask the robot's own pixels, range limit, floor-plane fit that corrects the camera pose, body box, gap filling and color alignment, each step a runtime parameter; publishes `…/process`, `…/process/pose`, the corrected camera TF and a diagnostics status. The web RealSense panel gets a toggle per step.
 - Viewer plugins for srf-viz (`viz/`): Qt `realsense_srf::viz_qt`, terminal `realsense_srf::viz_tui` and web `realsense_srf::viz_web` (`plugins/realsense.js`) — the driver's diagnostics status at a glance; built only where the srf-viz targets exist.
 - `realsense_srf::RealSenseNode`: one node that starts the camera and registers its sensor with `context.sensors()`, configured through srf parameters.
 - Device: `RealSenseDevice` (color + depth through librealsense2, decimation and JPEG encoding on a worker thread) behind the `RealSenseCamera` interface, so a simulator stand-in can be plugged in; built only when librealsense2 is found.

@@ -1,0 +1,180 @@
+#include "realsense_srf/depth_processing.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+
+#include "srf/tf/math.hpp"
+
+namespace realsense_srf {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+srf::msgs::Vector3 deproject(const CameraIntrinsics& k, int x, int y, double z) {
+  return {(x - k.cx) * z / k.fx, (y - k.cy) * z / k.fy, z};
+}
+
+void mask_out(std::vector<std::uint16_t>& mm, int width, int height, const std::vector<Polygon>& mask) {
+  if (mask.empty()) return;
+  const auto inside = [&](double u, double v) {
+    for (const auto& poly : mask) {
+      bool in = false;
+      for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
+        if ((poly[i][1] > v) != (poly[j][1] > v) && u < (poly[j][0] - poly[i][0]) * (v - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) in = !in;
+      if (in) return true;
+    }
+    return false;
+  };
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x)
+      if (inside((x + 0.5) / width * 1000.0, (y + 0.5) / height * 1000.0)) mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = 0;
+}
+
+}  // namespace
+
+std::size_t fill_depth_gaps(std::vector<std::uint16_t>& mm, int width, int height, int max_gap, double max_diff_mm) {
+  if (max_gap <= 0 || width <= 0 || height <= 0 || mm.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return 0;
+  std::size_t filled = 0;
+  // One line (n cells, step apart): bridge each run of empty cells from the values on both ends
+  const auto line = [&](std::size_t start, std::size_t step, int n) {
+    int i = 0;
+    while (i < n) {
+      if (mm[start + static_cast<std::size_t>(i) * step] != 0) {
+        ++i;
+        continue;
+      }
+      int j = i;
+      while (j < n && mm[start + static_cast<std::size_t>(j) * step] == 0) ++j;  // [i, j) is empty
+      if (i > 0 && j < n && j - i <= max_gap) {
+        const double a = mm[start + static_cast<std::size_t>(i - 1) * step], b = mm[start + static_cast<std::size_t>(j) * step];
+        if (std::abs(a - b) <= max_diff_mm) {
+          for (int k = i; k < j; ++k) {
+            const double t = static_cast<double>(k - i + 1) / static_cast<double>(j - i + 1);
+            mm[start + static_cast<std::size_t>(k) * step] = static_cast<std::uint16_t>(std::lround(a + (b - a) * t));
+            ++filled;
+          }
+        }
+      }
+      i = j;
+    }
+  };
+  for (int y = 0; y < height; ++y) line(static_cast<std::size_t>(y) * static_cast<std::size_t>(width), 1, width);  // rows
+  for (int x = 0; x < width; ++x) line(static_cast<std::size_t>(x), static_cast<std::size_t>(width), height);     // columns
+  return filled;
+}
+
+std::optional<srf::msgs::Transform> fit_floor(const std::vector<std::uint16_t>& depth_mm, const CameraIntrinsics& camera,
+                                              const srf::msgs::Transform& base_from_optical, double floor_z, const BodyBox& body) {
+  std::vector<srf::msgs::Vector3> pts;
+  for (int y = 0; y < camera.height; y += 4)
+    for (int x = 0; x < camera.width; x += 4) {
+      const double z = depth_mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(camera.width) + static_cast<std::size_t>(x)] / 1000.0;
+      if (z < 0.15 || z > 2.0) continue;
+      const auto p = srf::tfmath::apply(base_from_optical, deproject(camera, x, y, z));
+      if (std::abs(p.z - floor_z) > 0.06) continue;
+      if (body.enabled() && p.x > body.x_min && p.x < body.x_max && std::abs(p.y) < body.y_abs) continue;
+      pts.push_back(p);
+    }
+  if (pts.size() < 200) return std::nullopt;
+  const auto sub = [](const srf::msgs::Vector3& a, const srf::msgs::Vector3& b) { return srf::msgs::Vector3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+  const auto cross = [](const srf::msgs::Vector3& a, const srf::msgs::Vector3& b) {
+    return srf::msgs::Vector3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+  };
+  std::mt19937 rng(7);  // fixed seed: same frame, same answer
+  std::uniform_int_distribution<std::size_t> pick(0, pts.size() - 1);
+  std::size_t best = 0;
+  srf::msgs::Vector3 bn{0, 0, 1}, bp{0, 0, floor_z};
+  for (int it = 0; it < 150; ++it) {
+    const auto& a = pts[pick(rng)];
+    auto n = cross(sub(pts[pick(rng)], a), sub(pts[pick(rng)], a));
+    const double len = std::hypot(n.x, n.y, n.z);
+    if (len < 1e-6) continue;
+    if (n.z < 0) n = {-n.x, -n.y, -n.z};
+    n = {n.x / len, n.y / len, n.z / len};
+    if (n.z < std::cos(5.0 * kPi / 180.0)) continue;
+    std::size_t count = 0;
+    for (const auto& p : pts) count += std::abs(n.x * (p.x - a.x) + n.y * (p.y - a.y) + n.z * (p.z - a.z)) < 0.008;
+    if (count > best) best = count, bn = n, bp = a;
+  }
+  if (best * 2 < pts.size()) return std::nullopt;
+  // Refine: least squares z = ax + by + c over the inliers
+  double sxx = 0, sxy = 0, syy = 0, sx = 0, sy = 0, sn = 0, sxz = 0, syz = 0, sz = 0;
+  for (const auto& p : pts) {
+    if (std::abs(bn.x * (p.x - bp.x) + bn.y * (p.y - bp.y) + bn.z * (p.z - bp.z)) >= 0.008) continue;
+    sxx += p.x * p.x, sxy += p.x * p.y, syy += p.y * p.y, sx += p.x, sy += p.y, sn += 1, sxz += p.x * p.z, syz += p.y * p.z, sz += p.z;
+  }
+  const double m[3][3] = {{sxx, sxy, sx}, {sxy, syy, sy}, {sx, sy, sn}}, r[3] = {sxz, syz, sz};
+  const auto det3 = [](const double k[3][3]) {
+    return k[0][0] * (k[1][1] * k[2][2] - k[1][2] * k[2][1]) - k[0][1] * (k[1][0] * k[2][2] - k[1][2] * k[2][0]) +
+           k[0][2] * (k[1][0] * k[2][1] - k[1][1] * k[2][0]);
+  };
+  const double d = det3(m);
+  if (std::abs(d) < 1e-12) return std::nullopt;
+  double sol[3];
+  for (int c = 0; c < 3; ++c) {  // Cramer's rule
+    double k[3][3];
+    for (int i = 0; i < 3; ++i)
+      for (int j = 0; j < 3; ++j) k[i][j] = j == c ? r[i] : m[i][j];
+    sol[c] = det3(k) / d;
+  }
+  const double nl = std::hypot(sol[0], sol[1], 1.0);
+  const srf::msgs::Vector3 n{-sol[0] / nl, -sol[1] / nl, 1.0 / nl};
+  const auto axis = cross(n, {0, 0, 1});
+  const double s = std::hypot(axis.x, axis.y, axis.z), angle = std::asin(std::min(1.0, s));
+  if (angle > 5.0 * kPi / 180.0) return std::nullopt;
+  srf::msgs::Transform fix;
+  fix.rotation = s < 1e-9 ? srf::msgs::Quaternion{0, 0, 0, 1} : srf::tfmath::from_axis_angle({axis.x / s, axis.y / s, axis.z / s}, angle);
+  fix.translation = {0, 0, floor_z - srf::tfmath::rotate(fix.rotation, srf::msgs::Vector3{0, 0, sol[2]}).z};  // (0, 0, c) on the plane → floor_z
+  if (std::abs(fix.translation.z) > 0.04) return std::nullopt;
+  return srf::tfmath::compose(fix, base_from_optical);
+}
+
+std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcessingOptions& options) {
+  const auto& dk = input.depth;
+  const auto& ck = input.color;
+  if (dk.width <= 0 || dk.height <= 0 || ck.width <= 0 || ck.height <= 0 || dk.fx <= 0 || dk.fy <= 0 || ck.fx <= 0 || ck.fy <= 0) return std::nullopt;
+  if (input.depth_mm.size() != static_cast<std::size_t>(dk.width) * static_cast<std::size_t>(dk.height)) return std::nullopt;
+  auto& mm = input.depth_mm;
+  mask_out(mm, dk.width, dk.height, options.mask);
+  if (options.max_range_m > 0.0)
+    for (auto& v : mm)
+      if (v > options.max_range_m * 1000.0) v = 0;
+  ProcessedDepth out;
+  const auto& base_from_depth = input.base_from_depth;
+  auto fixed_depth = base_from_depth;
+  if (options.floor_fit)
+    if (const auto fixed = fit_floor(mm, dk, base_from_depth, options.floor_z, options.body)) {  // fit on the filtered depth
+      fixed_depth = *fixed;
+      out.fitted = true;
+      const auto& a0 = base_from_depth.rotation;
+      const auto& a1 = fixed->rotation;
+      out.angle_deg = 2.0 * std::acos(std::min(1.0, std::abs(a0.x * a1.x + a0.y * a1.y + a0.z * a1.z + a0.w * a1.w))) * 180.0 / kPi;
+      out.dz_m = fixed->translation.z - base_from_depth.translation.z;
+    }
+  // The color lens moves with the depth lens (one module): apply the same correction in the base frame
+  out.base_from_color = srf::tfmath::compose(srf::tfmath::compose(fixed_depth, srf::tfmath::inverse(base_from_depth)), input.base_from_color);
+  if (options.body.enabled())  // the robot's own body (whatever the height: base, folded arm)
+    for (int y = 0; y < dk.height; ++y)
+      for (int x = 0; x < dk.width; ++x) {
+        auto& v = mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(dk.width) + static_cast<std::size_t>(x)];
+        if (v == 0) continue;
+        const auto q = srf::tfmath::apply(fixed_depth, deproject(dk, x, y, v / 1000.0));
+        if (q.x > options.body.x_min && q.x < options.body.x_max && std::abs(q.y) < options.body.y_abs) v = 0;
+      }
+  if (options.fill.enabled) out.filled = fill_depth_gaps(mm, dk.width, dk.height, options.fill.max_gap_px, options.fill.max_diff_mm);
+  // Align to color (the lenses' relative pose from the two input poses)
+  const auto cfd = srf::tfmath::compose(srf::tfmath::inverse(input.base_from_color), base_from_depth);
+  CameraExtrinsics e;
+  const auto o = srf::tfmath::apply(cfd, srf::msgs::Vector3{0, 0, 0});
+  for (int col = 0; col < 3; ++col) {
+    const auto v = srf::tfmath::apply(cfd, srf::msgs::Vector3{col == 0 ? 1.0 : 0.0, col == 1 ? 1.0 : 0.0, col == 2 ? 1.0 : 0.0});
+    e.r[0 * 3 + col] = v.x - o.x, e.r[1 * 3 + col] = v.y - o.y, e.r[2 * 3 + col] = v.z - o.z;
+  }
+  e.t[0] = o.x, e.t[1] = o.y, e.t[2] = o.z;
+  out.mm = align_depth_to_color(mm, dk, ck, e);
+  out.width = ck.width, out.height = ck.height;
+  return out;
+}
+
+}  // namespace realsense_srf
