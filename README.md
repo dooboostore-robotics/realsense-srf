@@ -94,6 +94,27 @@ Executables that link `realsense_srf::device` get an rpath to librealsense2, so 
 - Stream profiles are requested exactly as configured. If the camera doesn't support that size/rate, start fails (logged) and the robot runs without a camera. Falling back to the closest supported profile, as `realsense-ros` does, is planned.
 - Intrinsics are not published yet; consumers use their own camera model. Reading them from the device is planned.
 
+## Viewer plugins
+
+Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers — Qt, terminal and web — showing the camera's `diagnostics` status (from `RealSenseSensor`): level and message, **color / depth fps and frame age**, frame counts, serial, firmware and topics. "no data" when nothing arrived for 3 s. They only read topics, never the device, so they work from a viewer on another machine.
+
+| Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
+|---|---|---|---|
+| Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
+| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_srf_tui_plugin.hpp`) | `realsense_srf::viz::register_tui_plugin(registry);` | `realsense` (tab "RealSense") |
+| Web | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (panel "RealSense") |
+
+Each `register_*_plugin` takes an optional status name — the node's `diagnostics_name`, default `"RealSense D435"`. The web plugin is a `srf::viz_web::VizWebPlugin`: its `configure()` adds this repo's `viz/web/www` (holding `plugins/realsense.js`) to the gateway's static folders, so the app needs no copy of the JS.
+
+Each library is built only where its srf-viz target exists (`srf::viz`, `srf::viz_tui`, `srf::viz_web`). The viewer apps are built inside the srf-viz build, which does not add this driver, so an app viewer adds `viz/` itself — adding it more than once is safe:
+
+```cmake
+add_subdirectory(<path>/realsense-srf/viz ${CMAKE_CURRENT_BINARY_DIR}/realsense_srf_viz)
+target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # or realsense_srf::viz_qt · realsense_srf::viz_tui
+```
+
+This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which builds the plugins when srf-viz was added before the driver. Example: srf-examples' `recycling-ws/viz/web`, `default-ws/viz/web` and `default-ws/viz/qt`.
+
 ## Simulator
 
 Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand a reference to the same `RealSenseNode` (`RealSenseNode node(context, my_sim_camera);` — borrowed, not owned). `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
@@ -112,6 +133,7 @@ ctest --test-dir build
 include/realsense_srf/  realsense_node.hpp  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
 src/                    realsense_node.cpp  realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp
 tests/                  test_align_depth.cpp
+viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js) — see "Viewer plugins"
 ```
 
 ## License

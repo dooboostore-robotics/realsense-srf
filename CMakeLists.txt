@@ -83,3 +83,7 @@ if(REALSENSE_SRF_BUILD_TESTS)
   target_compile_options(realsense_srf_tests PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME realsense_srf_tests COMMAND realsense_srf_tests)
 endif()
+
+# Viewer plugins (optional): built only when the srf-viz targets exist (srf-viz added before this driver).
+# App viewers built elsewhere add viz/ themselves — see README "Viewer plugins".
+add_subdirectory(viz)
