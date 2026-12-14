@@ -163,6 +163,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 - **`librealsense2 not found — device disabled`** — expected without the SDK. If it is installed somewhere CMake and pkg-config don't look, pass `-DREALSENSE_SRF_LIBREALSENSE_ROOT=/path/to/prefix`.
 - **The camera does not start (logged at start)** — the requested stream size/rate is not supported by your camera; change `RealSenseDevice::Options` (see below).
 - **Strange errors after switching compilers or CMake versions** — configure into a new build directory or delete `build/`.
+- **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once. Use `cmake --build build -j 4`, or configure with `-G Ninja`, which picks a sensible number by itself.
 
 ## Use it in your srf project
 
