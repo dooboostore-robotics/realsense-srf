@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "srf/viz_web/viz_web_plugins.hpp"
+#include "srf_viz/web/viz_web_plugins.hpp"
 
 namespace realsense_srf::viz {
 
@@ -19,16 +19,16 @@ struct RealSenseWebOptions {
   std::string processed_topic = "camera/depth/image_rect_raw/process";  // its output_topic
 };
 
-class RealSenseWebPlugin final : public srf::viz_web::VizWebPlugin {
+class RealSenseWebPlugin final : public srf_viz::web::VizWebPlugin {
  public:
   explicit RealSenseWebPlugin(RealSenseWebOptions options = {});
-  void configure(srf::viz_web::VizWebHost& host) override;
+  void configure(srf_viz::web::VizWebHost& host) override;
 
  private:
   RealSenseWebOptions options_;
 };
 
 // Adds the plugin as "realsense".
-void register_web_plugin(srf::viz_web::VizWebPluginRegistry& registry, RealSenseWebOptions options = {});
+void register_web_plugin(srf_viz::web::VizWebPluginRegistry& registry, RealSenseWebOptions options = {});
 
 }  // namespace realsense_srf::viz

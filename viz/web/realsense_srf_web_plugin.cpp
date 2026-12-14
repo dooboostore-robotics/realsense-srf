@@ -35,12 +35,12 @@ std::string module_path(const RealSenseWebOptions& o) {
 RealSenseWebPlugin::RealSenseWebPlugin(RealSenseWebOptions options)
     : VizWebPlugin({"realsense", "RealSense", module_path(options)}), options_(std::move(options)) {}
 
-void RealSenseWebPlugin::configure(srf::viz_web::VizWebHost& host) {
+void RealSenseWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(REALSENSE_SRF_VIZ_WEB_WWW);
-  host.add_topic({options_.processed_topic + "/pose", srf::net::Kind::String, srf::QOS_DEFAULT});  // depth processing status
+  host.add_topic({options_.processed_topic + "/pose", srf_engine::net::Kind::String, srf_engine::QOS_DEFAULT});  // depth processing status
 }
 
-void register_web_plugin(srf::viz_web::VizWebPluginRegistry& registry, RealSenseWebOptions options) {
+void register_web_plugin(srf_viz::web::VizWebPluginRegistry& registry, RealSenseWebOptions options) {
   registry.add("realsense", [options] { return std::make_unique<RealSenseWebPlugin>(options); });
 }
 

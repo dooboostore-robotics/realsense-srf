@@ -2,7 +2,7 @@
 #include <cmath>
 
 #include "realsense_srf/depth_processing.hpp"
-#include "srf/tf/math.hpp"
+#include "srf_engine/tf/math.hpp"
 #include "test_framework.hpp"
 
 using namespace realsense_srf;
@@ -24,27 +24,27 @@ namespace {
 // Camera 0.49 m above the base origin looking straight down (optical z = -base z), rolled 4° in reality
 struct TiltedFloor {
   CameraIntrinsics k{100, 80, 60.0, 60.0, 50.0, 40.0};
-  srf::msgs::Transform model, truth;
+  srf_engine::msgs::Transform model, truth;
   std::vector<std::uint16_t> mm;
   TiltedFloor() {
     model.translation = {0.0, 0.0, 0.49};
     model.rotation = {1.0, 0.0, 0.0, 0.0};
     truth = model;
-    truth.rotation = srf::tfmath::multiply(srf::tfmath::from_axis_angle({1, 0, 0}, 4.0 * M_PI / 180.0), model.rotation);
+    truth.rotation = srf_engine::tfmath::multiply(srf_engine::tfmath::from_axis_angle({1, 0, 0}, 4.0 * M_PI / 180.0), model.rotation);
     mm.resize(100 * 80);
     for (int y = 0; y < 80; ++y)
       for (int x = 0; x < 100; ++x) {
-        const auto dir = srf::tfmath::rotate(truth.rotation, srf::msgs::Vector3{(x - 50.0) / 60.0, (y - 40.0) / 60.0, 1.0});
+        const auto dir = srf_engine::tfmath::rotate(truth.rotation, srf_engine::msgs::Vector3{(x - 50.0) / 60.0, (y - 40.0) / 60.0, 1.0});
         mm[static_cast<std::size_t>(y * 100 + x)] = static_cast<std::uint16_t>(std::lround((-0.01 - 0.49) / dir.z * 1000.0));
       }
   }
   // Highest |z - floor| over the image with a given camera pose
-  double worst(const srf::msgs::Transform& pose) const {
+  double worst(const srf_engine::msgs::Transform& pose) const {
     double w = 0.0;
     for (int y = 0; y < 80; y += 7)
       for (int x = 0; x < 100; x += 7) {
         const double z = mm[static_cast<std::size_t>(y * 100 + x)] / 1000.0;
-        const auto p = srf::tfmath::apply(pose, srf::msgs::Vector3{(x - 50.0) * z / 60.0, (y - 40.0) * z / 60.0, z});
+        const auto p = srf_engine::tfmath::apply(pose, srf_engine::msgs::Vector3{(x - 50.0) * z / 60.0, (y - 40.0) * z / 60.0, z});
         w = std::max(w, std::abs(p.z + 0.01));
       }
     return w;

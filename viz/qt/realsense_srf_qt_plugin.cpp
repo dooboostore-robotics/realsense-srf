@@ -12,9 +12,9 @@
 #include <mutex>
 #include <optional>
 
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/viz/viz_model.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_viz/qt/viz_model.hpp"
 
 namespace realsense_srf::viz {
 
@@ -35,7 +35,7 @@ const char* level_color(int level) { return level <= 0 ? "#54d18c" : level == 1 
 // Written by the subscription callback (engine thread), read by the Qt timer.
 struct RealSenseQtPlugin::State {
   std::mutex mutex;
-  std::optional<srf::msgs::DiagnosticStatus> status;
+  std::optional<srf_engine::msgs::DiagnosticStatus> status;
   Clock::time_point at{};
 };
 
@@ -44,10 +44,10 @@ RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name)
       status_name_(std::move(status_name)),
       state_(std::make_shared<State>()) {}
 
-void RealSenseQtPlugin::initialize(srf::viz::VizHost& host) {
-  host.model().node().subscribe<srf::msgs::DiagnosticArray>(
+void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
+  host.model().node().subscribe<srf_engine::msgs::DiagnosticArray>(
       "diagnostics",
-      [state = state_, name = status_name_](const srf::msgs::DiagnosticArray& array) {
+      [state = state_, name = status_name_](const srf_engine::msgs::DiagnosticArray& array) {
         for (const auto& status : array.status) {
           if (status.name != name) continue;
           std::lock_guard<std::mutex> lock(state->mutex);
@@ -55,7 +55,7 @@ void RealSenseQtPlugin::initialize(srf::viz::VizHost& host) {
           state->at = Clock::now();
         }
       },
-      srf::QOS_DEFAULT);
+      srf_engine::QOS_DEFAULT);
 
   dock_ = new QDockWidget("RealSense", &host.window());
   dock_->setObjectName("realsenseDock");
@@ -96,7 +96,7 @@ void RealSenseQtPlugin::shutdown() {
 }
 
 void RealSenseQtPlugin::refresh() {
-  std::optional<srf::msgs::DiagnosticStatus> status;
+  std::optional<srf_engine::msgs::DiagnosticStatus> status;
   bool stale = true;
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
@@ -122,7 +122,7 @@ void RealSenseQtPlugin::refresh() {
   topics_->setText(QString("%1\n%2").arg(value(values, "color_topic"), value(values, "depth_topic")));
 }
 
-void register_qt_plugin(srf::viz::VizPluginRegistry& registry, std::string status_name) {
+void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name) {
   registry.add("realsense", [status_name] { return std::make_unique<RealSenseQtPlugin>(status_name); });
 }
 

@@ -4,8 +4,8 @@
 #include <cmath>
 #include <cstring>
 
-#include "srf/util/json.hpp"
-#include "srf/util/strings.hpp"
+#include "srf_engine/util/json.hpp"
+#include "srf_engine/util/strings.hpp"
 
 namespace realsense_srf {
 namespace {
@@ -21,7 +21,7 @@ CameraIntrinsics pinhole(int width, int height, double hfov_deg, double vfov_deg
   return k;
 }
 
-std::vector<std::uint16_t> depth_mm_of(const srf::msgs::Image& image) {
+std::vector<std::uint16_t> depth_mm_of(const srf_engine::msgs::Image& image) {
   const int w = static_cast<int>(image.width), h = static_cast<int>(image.height);
   const std::size_t step = image.step > 0 ? image.step : static_cast<std::size_t>(w) * 2;
   if (image.encoding != "16UC1" || w <= 0 || h <= 0 || image.data.size() < step * static_cast<std::size_t>(h)) return {};
@@ -41,7 +41,7 @@ double wall_seconds() {
 
 }  // namespace
 
-DepthProcessorNode::DepthProcessorNode(srf::Context& context, std::string name, std::map<std::string, srf::ParamValue> parameters)
+DepthProcessorNode::DepthProcessorNode(srf_engine::Context& context, std::string name, std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)) {
   const auto positive = [](const double& v) { return v > 0.0; };
   const auto fov = [](const double& v) { return v > 1.0 && v < 179.0; };
@@ -69,19 +69,19 @@ DepthProcessorNode::DepthProcessorNode(srf::Context& context, std::string name, 
   const double diagnostics_period = declare_parameter<double>("diagnostics_period", 1.0, positive);
   data_timeout_ = declare_parameter<double>("data_timeout", 2.0, positive);
 
-  tf_listener_ = std::make_unique<srf::TransformListener>(tf_buffer_, *this);
-  tf_broadcaster_ = std::make_unique<srf::TransformBroadcaster>(*this);
-  color_subscription_ = subscribe<srf::msgs::Image>(color_topic_, [this](const srf::msgs::Image& m) {
+  tf_listener_ = std::make_unique<srf_engine::TransformListener>(tf_buffer_, *this);
+  tf_broadcaster_ = std::make_unique<srf_engine::TransformBroadcaster>(*this);
+  color_subscription_ = subscribe<srf_engine::msgs::Image>(color_topic_, [this](const srf_engine::msgs::Image& m) {
     std::lock_guard<std::mutex> lock(mutex_);
     color_ = m;
-  }, srf::QOS_SENSOR_DATA);
-  depth_subscription_ = subscribe<srf::msgs::Image>(depth_topic_, [this](const srf::msgs::Image& m) {
+  }, srf_engine::QOS_SENSOR_DATA);
+  depth_subscription_ = subscribe<srf_engine::msgs::Image>(depth_topic_, [this](const srf_engine::msgs::Image& m) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       depth_ = m;
     }
     cv_.notify_one();
-  }, srf::QOS_SENSOR_DATA);
+  }, srf_engine::QOS_SENSOR_DATA);
   diagnostics_timer_ = create_timer(diagnostics_period, [this] { publish_diagnostics(); });
   worker_ = std::thread([this] { loop(); });
   logger().info("DepthProcessorNode: %s → %s (TF %s)", depth_topic_.c_str(), output_topic_.c_str(), output_frame_.c_str());
@@ -105,7 +105,7 @@ void DepthProcessorNode::set_mask_provider(MaskProvider provider) {
 void DepthProcessorNode::loop() {
   double last = -1.0;
   while (true) {
-    srf::msgs::Image depth, color;
+    srf_engine::msgs::Image depth, color;
     MaskProvider mask_provider;
     {
       std::unique_lock<std::mutex> lock(mutex_);
@@ -148,7 +148,7 @@ void DepthProcessorNode::loop() {
     const auto out = process_depth(std::move(input), options);
     if (!out) continue;
 
-    srf::msgs::Image image;
+    srf_engine::msgs::Image image;
     image.header.stamp = stamp;
     image.header.frame_id = output_frame_;
     image.width = static_cast<std::uint32_t>(out->width), image.height = static_cast<std::uint32_t>(out->height);
@@ -156,18 +156,18 @@ void DepthProcessorNode::loop() {
     image.step = image.width * 2;
     image.data.resize(out->mm.size() * 2);
     std::memcpy(image.data.data(), out->mm.data(), image.data.size());
-    srf::msgs::TransformStamped tf;
+    srf_engine::msgs::TransformStamped tf;
     tf.header.stamp = stamp;
     tf.header.frame_id = base_frame_;
     tf.child_frame_id = output_frame_;
     tf.transform = out->base_from_color;
     tf_broadcaster_->send_transform(tf);  // before the image: consumers look up the TF at the image's time
-    publish<srf::msgs::Image>(output_topic_, image, srf::QOS_SENSOR_DATA);
+    publish<srf_engine::msgs::Image>(output_topic_, image, srf_engine::QOS_SENSOR_DATA);
 
-    srf::Json pose = srf::Json::object();
+    srf_engine::Json pose = srf_engine::Json::object();
     pose["stamp"] = stamp;
     pose["frame"] = output_frame_;
-    srf::Json steps = srf::Json::object();
+    srf_engine::Json steps = srf_engine::Json::object();
     steps["mask"] = mask_on;
     steps["range_filter"] = range_on;
     steps["floor_fit"] = fit_on;
@@ -182,13 +182,13 @@ void DepthProcessorNode::loop() {
     pose["filled"] = static_cast<double>(out->filled);
     const auto& t = out->base_from_color.translation;
     const auto& q = out->base_from_color.rotation;
-    srf::Json bfc = srf::Json::object();
-    bfc["t"] = srf::Json::array();
+    srf_engine::Json bfc = srf_engine::Json::object();
+    bfc["t"] = srf_engine::Json::array();
     for (const double v : {t.x, t.y, t.z}) bfc["t"].push(v);
-    bfc["q"] = srf::Json::array();
+    bfc["q"] = srf_engine::Json::array();
     for (const double v : {q.x, q.y, q.z, q.w}) bfc["q"].push(v);
     pose["base_from_camera"] = std::move(bfc);
-    publish<srf::msgs::String>(output_topic_ + "/pose", srf::msgs::String{pose.dump()});
+    publish<srf_engine::msgs::String>(output_topic_ + "/pose", srf_engine::msgs::String{pose.dump()});
 
     std::lock_guard<std::mutex> lock(mutex_);
     ++processed_;
@@ -201,7 +201,7 @@ void DepthProcessorNode::loop() {
 }
 
 void DepthProcessorNode::publish_diagnostics() {
-  srf::msgs::DiagnosticStatus status;
+  srf_engine::msgs::DiagnosticStatus status;
   status.name = "RealSense depth processing";
   status.hardware_id = name();
   std::size_t processed = 0;
@@ -224,14 +224,14 @@ void DepthProcessorNode::publish_diagnostics() {
     status.level = 0;
     status.message = "ok";
   }
-  const auto add = [&](std::string key, std::string value) { status.values.push_back(srf::msgs::KeyValue{std::move(key), std::move(value)}); };
+  const auto add = [&](std::string key, std::string value) { status.values.push_back(srf_engine::msgs::KeyValue{std::move(key), std::move(value)}); };
   add("frames", std::to_string(processed));
-  add("frame_age", age < 0.0 ? "-" : srf::strings::fixed(age));
+  add("frame_age", age < 0.0 ? "-" : srf_engine::strings::fixed(age));
   add("floor_fit", floor_fit_on_.value() ? (fitted ? "fitted" : "not fitted") : "off");
-  add("floor_angle_deg", srf::strings::fixed(angle));
-  add("floor_dz_cm", srf::strings::fixed(dz * 100.0));
+  add("floor_angle_deg", srf_engine::strings::fixed(angle));
+  add("floor_dz_cm", srf_engine::strings::fixed(dz * 100.0));
   add("fill_holes", fill_on_.value() ? "on" : "off");
-  srf::msgs::DiagnosticArray array;
+  srf_engine::msgs::DiagnosticArray array;
   array.header.stamp = now();
   array.status.push_back(std::move(status));
   publish("diagnostics", std::move(array));

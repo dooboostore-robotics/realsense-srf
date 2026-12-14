@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <string>
 
-#include "srf/context.hpp"
-#include "srf/sensor/sensor.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/sensor/sensor.hpp"
 
 namespace realsense_srf {
 
@@ -13,9 +13,9 @@ class RealSenseCamera;
 // Sensor logic layer for RealSense.
 // Takes the latest color/depth frames from the physical device, publishes them as Image topics,
 // and reports the camera status to diagnostics every second.
-class RealSenseSensor final : public srf::sensor::Sensor {
+class RealSenseSensor final : public srf_engine::sensor::Sensor {
  public:
-  RealSenseSensor(srf::Context& context, RealSenseCamera& device,
+  RealSenseSensor(srf_engine::Context& context, RealSenseCamera& device,
                   std::string color_topic = "camera/color/image_raw",
                   std::string depth_topic = "camera/depth/image_rect_raw",
                   std::string color_frame = "camera_color_optical_frame",

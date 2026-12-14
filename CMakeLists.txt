@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 project(realsense_srf VERSION 0.0.1 LANGUAGES CXX)
 
-# srf::core comes from the parent project, a srf-engine checkout (default: next to this repo),
+# srf_engine::srf_engine comes from the parent project, a srf-engine checkout (default: next to this repo),
 # or — when neither is there — GitHub, fetched once on the first configure (SRF_ENGINE_GIT_TAG).
-if(NOT TARGET srf::core)
+if(NOT TARGET srf_engine::srf_engine)
   set(SRF_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-engine" CACHE PATH "srf-engine checkout (fetched from GitHub when missing)")
   set(SRF_ENGINE_GIT_TAG "main" CACHE STRING "srf-engine branch or tag to fetch when there is no checkout")
   set(CMAKE_CXX_STANDARD 20)
@@ -33,7 +33,7 @@ add_library(realsense_srf STATIC
   src/depth_processor_node.cpp)
 add_library(realsense_srf::realsense_srf ALIAS realsense_srf)
 target_include_directories(realsense_srf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(realsense_srf PUBLIC srf::core JPEG::JPEG)
+target_link_libraries(realsense_srf PUBLIC srf_engine::srf_engine JPEG::JPEG)
 
 # The real device (librealsense2). Built only when librealsense2 is found; check with if(TARGET realsense_srf::device).
 # Point REALSENSE_SRF_LIBREALSENSE_ROOT, CMAKE_PREFIX_PATH or PKG_CONFIG_PATH at a non-standard install.
@@ -82,7 +82,7 @@ if(REALSENSE_SRF_BUILD_DEVICE)
 endif()
 
 if(REALSENSE_SRF_BUILD_TESTS)
-  get_target_property(SRF_ENGINE_SOURCE_DIR srf_core SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
+  get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
   add_executable(realsense_srf_tests tests/test_align_depth.cpp tests/test_depth_processing.cpp tests/test_depth_processor_node.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(realsense_srf_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)

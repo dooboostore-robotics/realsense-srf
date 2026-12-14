@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-#include "srf/viz/viz_plugin.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
 
 class QDockWidget;
 class QLabel;
@@ -14,10 +14,10 @@ namespace realsense_srf::viz {
 // RealSense dock for the Qt viewer: the camera's diagnostics status (RealSenseSensor) — level, message,
 // color/depth fps and frame age. Reads only the diagnostics topic, so it works from a remote viewer.
 // status_name is the DiagnosticStatus name the sensor publishes ("RealSense D435").
-class RealSenseQtPlugin final : public srf::viz::VizPlugin {
+class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
  public:
   explicit RealSenseQtPlugin(std::string status_name = "RealSense D435");
-  void initialize(srf::viz::VizHost& host) override;
+  void initialize(srf_viz::qt::VizHost& host) override;
   void shutdown() override;
 
  private:
@@ -37,6 +37,6 @@ class RealSenseQtPlugin final : public srf::viz::VizPlugin {
 };
 
 // Adds the plugin as "realsense" (select it with --plugins …,realsense).
-void register_qt_plugin(srf::viz::VizPluginRegistry& registry, std::string status_name = "RealSense D435");
+void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name = "RealSense D435");
 
 }  // namespace realsense_srf::viz

@@ -9,8 +9,8 @@
 #include <mutex>
 #include <optional>
 
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
 
 namespace realsense_srf::viz {
 
@@ -21,7 +21,7 @@ using Clock = std::chrono::steady_clock;
 // Written by the subscription callback (engine thread), read by the screen.
 struct State {
   std::mutex mutex;
-  std::optional<srf::msgs::DiagnosticStatus> status;
+  std::optional<srf_engine::msgs::DiagnosticStatus> status;
   Clock::time_point at{};
 };
 
@@ -31,10 +31,10 @@ ftxui::Color level_color(int level) {
 
 class RealSenseTab final : public ftxui::ComponentBase {
  public:
-  RealSenseTab(srf::viz_tui::TuiHost& host, std::string status_name) : name_(std::move(status_name)) {
-    host.node().subscribe<srf::msgs::DiagnosticArray>(
+  RealSenseTab(srf_viz::tui::TuiHost& host, std::string status_name) : name_(std::move(status_name)) {
+    host.node().subscribe<srf_engine::msgs::DiagnosticArray>(
         "diagnostics",
-        [state = state_, name = name_](const srf::msgs::DiagnosticArray& array) {
+        [state = state_, name = name_](const srf_engine::msgs::DiagnosticArray& array) {
           for (const auto& status : array.status) {
             if (status.name != name) continue;
             std::lock_guard<std::mutex> lock(state->mutex);
@@ -42,12 +42,12 @@ class RealSenseTab final : public ftxui::ComponentBase {
             state->at = Clock::now();
           }
         },
-        srf::QOS_DEFAULT);
+        srf_engine::QOS_DEFAULT);
   }
 
   ftxui::Element OnRender() override {
     using namespace ftxui;
-    std::optional<srf::msgs::DiagnosticStatus> status;
+    std::optional<srf_engine::msgs::DiagnosticStatus> status;
     {
       std::lock_guard<std::mutex> lock(state_->mutex);
       if (Clock::now() - state_->at <= std::chrono::seconds(3)) status = state_->status;
@@ -79,11 +79,11 @@ class RealSenseTab final : public ftxui::ComponentBase {
   std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
-class RealSenseTuiPlugin final : public srf::viz_tui::TuiPlugin {
+class RealSenseTuiPlugin final : public srf_viz::tui::TuiPlugin {
  public:
   explicit RealSenseTuiPlugin(std::string status_name)
       : TuiPlugin({"realsense", "RealSense"}), status_name_(std::move(status_name)) {}
-  void initialize(srf::viz_tui::TuiHost& host) override {
+  void initialize(srf_viz::tui::TuiHost& host) override {
     host.add_tab("RealSense", std::make_shared<RealSenseTab>(host, status_name_));
   }
 
@@ -93,7 +93,7 @@ class RealSenseTuiPlugin final : public srf::viz_tui::TuiPlugin {
 
 }  // namespace
 
-void register_tui_plugin(srf::viz_tui::TuiPluginRegistry& registry, std::string status_name) {
+void register_tui_plugin(srf_viz::tui::TuiPluginRegistry& registry, std::string status_name) {
   registry.add("realsense", [status_name] { return std::make_unique<RealSenseTuiPlugin>(status_name); });
 }
 

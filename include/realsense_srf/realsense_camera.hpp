@@ -5,11 +5,11 @@
 #include <string>
 #include <vector>
 
-#include "srf/hardware/hardware.hpp"
+#include "srf_engine/hardware/hardware.hpp"
 
 namespace realsense_srf {
 
-// One camera frame. encoding/step conventions match srf::msgs::Image.
+// One camera frame. encoding/step conventions match srf_engine::msgs::Image.
 struct RealSenseImage {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -35,7 +35,7 @@ struct RealSenseStats {
 
 // Device interface shared by the real RealSenseDevice and the simulator's SimulatorRealSense.
 // Hardware covers only the physical layer; topic publishing belongs to the Sensor layer.
-class RealSenseCamera : public srf::hardware::Hardware {
+class RealSenseCamera : public srf_engine::hardware::Hardware {
  public:
   // Returns only when a new frame is available, otherwise nullopt.
   // Implementations must only copy a cache their worker already processed (no encoding on the consumer thread).

@@ -11,10 +11,10 @@
 #include <vector>
 
 #include "realsense_srf/depth_processing.hpp"
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/tf/tf.hpp"
-#include "srf/tf/tf_ros.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_engine/tf/tf.hpp"
+#include "srf_engine/tf/tf_ros.hpp"
 
 namespace realsense_srf {
 
@@ -38,14 +38,14 @@ namespace realsense_srf {
 //   floor_fit false + floor_z -0.01, body_filter false + body_box [] ([x_min, x_max, |y|] in base_frame),
 //   fill_holes true + fill_max_gap_px 4 + fill_max_depth_diff_m 0.03,
 //   diagnostics_period 1.0, data_timeout 2.0
-class DepthProcessorNode final : public srf::Node {
+class DepthProcessorNode final : public srf_engine::Node {
  public:
   // Pixels the camera sees of the robot itself at time `stamp` (e.g. a gripper whose shape depends on how far it is open).
   // Called on the worker thread for each frame; `tf` is this node's TF buffer.
-  using MaskProvider = std::function<std::vector<Polygon>(const srf::Buffer& tf, double stamp)>;
+  using MaskProvider = std::function<std::vector<Polygon>(const srf_engine::Buffer& tf, double stamp)>;
 
-  explicit DepthProcessorNode(srf::Context& context, std::string name = "depth_processor",
-                              std::map<std::string, srf::ParamValue> parameters = {});
+  explicit DepthProcessorNode(srf_engine::Context& context, std::string name = "depth_processor",
+                              std::map<std::string, srf_engine::ParamValue> parameters = {});
   ~DepthProcessorNode() override;
   DepthProcessorNode(const DepthProcessorNode&) = delete;
   DepthProcessorNode& operator=(const DepthProcessorNode&) = delete;
@@ -59,19 +59,19 @@ class DepthProcessorNode final : public srf::Node {
   void publish_diagnostics();
 
   std::string color_topic_, depth_topic_, output_topic_, output_frame_, base_frame_, color_frame_, depth_frame_;
-  srf::Parameter<double> color_hfov_, depth_hfov_, depth_vfov_;
-  srf::Parameter<bool> mask_on_, range_on_, floor_fit_on_, body_on_, fill_on_;
-  srf::Parameter<double> max_range_m_, floor_z_, fill_diff_m_, data_timeout_;
-  srf::Parameter<std::int64_t> fill_gap_;
-  srf::Parameter<std::vector<double>> body_box_;
-  srf::Buffer tf_buffer_;
-  std::unique_ptr<srf::TransformListener> tf_listener_;
-  std::unique_ptr<srf::TransformBroadcaster> tf_broadcaster_;
-  srf::Subscription<srf::msgs::Image> color_subscription_, depth_subscription_;
-  srf::Timer diagnostics_timer_;
+  srf_engine::Parameter<double> color_hfov_, depth_hfov_, depth_vfov_;
+  srf_engine::Parameter<bool> mask_on_, range_on_, floor_fit_on_, body_on_, fill_on_;
+  srf_engine::Parameter<double> max_range_m_, floor_z_, fill_diff_m_, data_timeout_;
+  srf_engine::Parameter<std::int64_t> fill_gap_;
+  srf_engine::Parameter<std::vector<double>> body_box_;
+  srf_engine::Buffer tf_buffer_;
+  std::unique_ptr<srf_engine::TransformListener> tf_listener_;
+  std::unique_ptr<srf_engine::TransformBroadcaster> tf_broadcaster_;
+  srf_engine::Subscription<srf_engine::msgs::Image> color_subscription_, depth_subscription_;
+  srf_engine::Timer diagnostics_timer_;
   std::mutex mutex_;  // guards everything below
   std::condition_variable cv_;
-  std::optional<srf::msgs::Image> color_, depth_;
+  std::optional<srf_engine::msgs::Image> color_, depth_;
   MaskProvider mask_provider_;
   std::size_t processed_ = 0;
   double last_stamp_ = -1.0, last_wall_ = -1.0;

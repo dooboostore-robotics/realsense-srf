@@ -6,8 +6,8 @@
 #include <vector>
 
 #include "realsense_srf/realsense_camera.hpp"
-#include "srf/msgs.hpp"
-#include "srf/qos.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/qos.hpp"
 
 namespace realsense_srf {
 
@@ -21,11 +21,11 @@ std::string fixed(double value, int digits) {
 
 }  // namespace
 
-RealSenseSensor::RealSenseSensor(srf::Context& context, RealSenseCamera& device,
+RealSenseSensor::RealSenseSensor(srf_engine::Context& context, RealSenseCamera& device,
                                  std::string color_topic, std::string depth_topic,
                                  std::string color_frame, std::string depth_frame,
                                  std::string diagnostics_topic, double depth_period)
-    : srf::sensor::Sensor(context), device_(device), color_topic_(std::move(color_topic)),
+    : srf_engine::sensor::Sensor(context), device_(device), color_topic_(std::move(color_topic)),
       depth_topic_(std::move(depth_topic)), color_frame_(std::move(color_frame)),
       depth_frame_(std::move(depth_frame)), diagnostics_topic_(std::move(diagnostics_topic)),
       depth_period_(depth_period > 0.0 ? depth_period : 0.2) {}
@@ -37,16 +37,16 @@ bool RealSenseSensor::read(double time, double period) {
   const double stamp = now();
 
   if (auto frame = device_.take_color()) {
-    srf::msgs::Image message;
-    message.header = srf::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, color_frame_};  // capture time
+    srf_engine::msgs::Image message;
+    message.header = srf_engine::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, color_frame_};  // capture time
     message.width = frame->width;
     message.height = frame->height;
     message.encoding = std::move(frame->encoding);
     message.step = frame->step;
     message.data = std::move(frame->data);
     if (!color_topic_.empty()) {
-      context().topics().publish<srf::msgs::Image>(color_topic_, std::move(message),
-                                                     srf::QOS_SENSOR_DATA);
+      context().topics().publish<srf_engine::msgs::Image>(color_topic_, std::move(message),
+                                                     srf_engine::QOS_SENSOR_DATA);
     }
     ++color_published_;
   }
@@ -54,16 +54,16 @@ bool RealSenseSensor::read(double time, double period) {
   // Polling is faster than the stream (takes only new frames). A threshold equal to the period lets poll jitter skip frames (15 Hz became 9 Hz) → 3/4 period
   if (time - last_depth_ >= 0.75 * depth_period_) {
     if (auto frame = device_.take_depth()) {
-      srf::msgs::Image message;
-      message.header = srf::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, depth_frame_};  // capture time
+      srf_engine::msgs::Image message;
+      message.header = srf_engine::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, depth_frame_};  // capture time
       message.width = frame->width;
       message.height = frame->height;
       message.encoding = std::move(frame->encoding);
       message.step = frame->step;
       message.data = std::move(frame->data);
       if (!depth_topic_.empty()) {
-        context().topics().publish<srf::msgs::Image>(depth_topic_, std::move(message),
-                                                       srf::QOS_SENSOR_DATA);
+        context().topics().publish<srf_engine::msgs::Image>(depth_topic_, std::move(message),
+                                                       srf_engine::QOS_SENSOR_DATA);
       }
       ++depth_published_;
       last_depth_ = time;  // based on the taken frame — polls without a frame don't push the threshold back
@@ -101,7 +101,7 @@ void RealSenseSensor::publish_diagnostics(double time) {
   if (stats.serial.empty() && !stats.running) {
     return;  // No diagnostics when the configuration has no camera at all.
   }
-  srf::msgs::DiagnosticStatus status;
+  srf_engine::msgs::DiagnosticStatus status;
   status.name = "RealSense D435";
   status.hardware_id = stats.serial;
   const bool fresh = stats.color_age <= 2.0 || stats.depth_age <= 2.0;
@@ -128,12 +128,12 @@ void RealSenseSensor::publish_diagnostics(double time) {
       {"color_topic", color_topic_},
       {"depth_topic", depth_topic_},
   };
-  srf::msgs::DiagnosticArray array;
-  array.header = srf::msgs::Header{now(), color_frame_};
+  srf_engine::msgs::DiagnosticArray array;
+  array.header = srf_engine::msgs::Header{now(), color_frame_};
   array.status.push_back(std::move(status));
   if (!diagnostics_topic_.empty()) {
-    context().topics().publish<srf::msgs::DiagnosticArray>(
-        diagnostics_topic_, std::move(array), srf::QOS_DEFAULT);
+    context().topics().publish<srf_engine::msgs::DiagnosticArray>(
+        diagnostics_topic_, std::move(array), srf_engine::QOS_DEFAULT);
   }
   (void)time;
 }

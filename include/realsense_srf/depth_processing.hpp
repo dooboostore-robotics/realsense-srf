@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "realsense_srf/align_depth.hpp"
-#include "srf/msgs.hpp"
+#include "srf_engine/msgs.hpp"
 
 namespace realsense_srf {
 
@@ -48,14 +48,14 @@ struct DepthProcessingOptions {
 struct DepthInput {
   std::vector<std::uint16_t> depth_mm;  // depth.width x depth.height, 0 = no depth
   CameraIntrinsics depth, color;
-  srf::msgs::Transform base_from_depth;
-  srf::msgs::Transform base_from_color;
+  srf_engine::msgs::Transform base_from_depth;
+  srf_engine::msgs::Transform base_from_color;
 };
 
 struct ProcessedDepth {
   std::vector<std::uint16_t> mm;   // aligned to color: color.width x color.height, mm, 0 = no depth
   int width = 0, height = 0;
-  srf::msgs::Transform base_from_color;  // corrected color camera pose (the input pose when the floor fit is off or fails)
+  srf_engine::msgs::Transform base_from_color;  // corrected color camera pose (the input pose when the floor fit is off or fails)
   bool fitted = false;                   // floor fit applied
   double angle_deg = 0.0, dz_m = 0.0;    // correction applied
   std::size_t filled = 0;                // pixels filled (depth image)
@@ -67,8 +67,8 @@ std::size_t fill_depth_gaps(std::vector<std::uint16_t>& mm, int width, int heigh
 // RANSAC plane over depth points within ±6 cm of the expected floor, refined by least squares; returns base_from_optical
 // corrected so that plane sits at z = floor_z. nullopt when there are too few floor points (200, or under half on the plane)
 // or the correction exceeds 5° or 4 cm (then the model pose is likely right and the "floor" is something else).
-std::optional<srf::msgs::Transform> fit_floor(const std::vector<std::uint16_t>& depth_mm, const CameraIntrinsics& depth,
-                                              const srf::msgs::Transform& base_from_optical, double floor_z, const BodyBox& body = {});
+std::optional<srf_engine::msgs::Transform> fit_floor(const std::vector<std::uint16_t>& depth_mm, const CameraIntrinsics& depth,
+                                              const srf_engine::msgs::Transform& base_from_optical, double floor_z, const BodyBox& body = {});
 
 // The whole pipeline. nullopt when the input is unusable (size mismatch, zero intrinsics).
 std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcessingOptions& options);

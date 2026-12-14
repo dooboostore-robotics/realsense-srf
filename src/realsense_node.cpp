@@ -4,7 +4,7 @@
 
 #include "realsense_srf/realsense_camera.hpp"
 #include "realsense_srf/realsense_sensor.hpp"
-#include "srf/sensor/sensor_manager.hpp"
+#include "srf_engine/sensor/sensor_manager.hpp"
 
 namespace realsense_srf {
 
@@ -12,14 +12,14 @@ namespace {
 bool positive(double value) { return value > 0.0; }
 }  // namespace
 
-RealSenseNode::RealSenseNode(srf::Context& context, std::unique_ptr<RealSenseCamera> camera, std::string name,
-                             std::map<std::string, srf::ParamValue> parameters)
+RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseCamera> camera, std::string name,
+                             std::map<std::string, srf_engine::ParamValue> parameters)
     : RealSenseNode(context, *camera, std::move(name), std::move(parameters)) {
   owned_ = std::move(camera);
 }
 
-RealSenseNode::RealSenseNode(srf::Context& context, RealSenseCamera& camera, std::string name,
-                             std::map<std::string, srf::ParamValue> parameters)
+RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& camera, std::string name,
+                             std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)), camera_(camera) {
   const std::string color_topic = declare_parameter<std::string>("color_topic", "camera/color/image_raw");
   const std::string depth_topic = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw");
