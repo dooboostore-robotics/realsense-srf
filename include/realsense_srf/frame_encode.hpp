@@ -1,0 +1,18 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+namespace realsense_srf {
+
+// RealSense frame processing (pure functions independent of librealsense — called per frame on the worker thread).
+
+// RGB8 (row stride in bytes) → JPEG. Reuses a per-thread output buffer and uses the fast DCT (JDCT_FASTEST).
+[[nodiscard]] std::vector<std::uint8_t> encode_jpeg_rgb(const std::uint8_t* rgb, int width, int height, int stride, int quality);
+
+// Picks one pixel every factor cells (nearest). out fills (width/factor) x (height/factor) fully. bgr swaps R and B.
+void decimate_rgb(const std::uint8_t* src, int width, int height, int stride, int factor, bool bgr, std::uint8_t* out);
+// Same for Z16 (16-bit little-endian).
+void decimate_z16(const std::uint8_t* src, int width, int height, int stride, int factor, std::uint8_t* out);
+
+}  // namespace realsense_srf
