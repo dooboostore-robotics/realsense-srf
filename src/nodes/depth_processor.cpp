@@ -69,8 +69,8 @@ DepthProcessorNode::DepthProcessorNode(srf_engine::Context& context, std::string
   const double diagnostics_period = declare_parameter<double>("diagnostics_period", 1.0, positive);
   data_timeout_ = declare_parameter<double>("data_timeout", 2.0, positive);
 
-  tf_listener_ = std::make_unique<srf_engine::TransformListener>(tf_buffer_, *this);
-  tf_broadcaster_ = std::make_unique<srf_engine::TransformBroadcaster>(*this);
+  tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
+  tf_broadcaster_ = std::make_unique<srf_tf::TransformBroadcaster>(*this);
   color_subscription_ = subscribe<srf_engine::msgs::Image>(color_topic_, [this](const srf_engine::msgs::Image& m) {
     std::lock_guard<std::mutex> lock(mutex_);
     color_ = m;

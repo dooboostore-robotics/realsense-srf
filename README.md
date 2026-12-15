@@ -1,3 +1,5 @@
+English · [한국어](README_KO.md)
+
 # realsense-srf
 
 Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework. Developed and tested on the D435.
@@ -41,7 +43,7 @@ realsense_srf::DepthProcessorNode depth(context, "depth_processor", {
     {"body_filter", true}, {"body_box", std::vector<double>{-0.22, 0.09, 0.16}},  // x_min, x_max, |y| in base_link
 });
 // Robot-specific pixels whose shape changes at runtime (e.g. a gripper): give them per frame
-depth.set_mask_provider([&](const srf_engine::Buffer& tf, double stamp) { return my_gripper_polygons(tf, stamp); });
+depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_gripper_polygons(tf, stamp); });
 ```
 
 | Parameter (default) | Step |

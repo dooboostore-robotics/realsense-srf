@@ -6,7 +6,7 @@
 #include <thread>
 
 #include "realsense_srf/nodes/depth_processor.hpp"
-#include "srf_engine/tf/tf_topics.hpp"
+#include "srf_tf/tf_topics.hpp"
 #include "srf_engine/util/json.hpp"
 #include "test_framework.hpp"
 
@@ -26,13 +26,13 @@ SRF_TEST(depth_processor_node_publishes_processed_depth) {
   });
   realsense_srf::DepthProcessorNode node(context, "depth_processor", {{"color_hfov_deg", 60.0}, {"depth_hfov_deg", 60.0}, {"depth_vfov_deg", 47.0}});
   std::atomic<int> mask_calls{0};
-  node.set_mask_provider([&](const srf_engine::Buffer&, double) {
+  node.set_mask_provider([&](const srf_tf::Buffer&, double) {
     ++mask_calls;
     return std::vector<realsense_srf::Polygon>{{{0, 0}, {100, 0}, {100, 100}, {0, 100}}};
   });
   // Camera 0.5 m above the floor looking down; both lenses at the same place
   srf_engine::Node helper(context, "helper");
-  srf_engine::StaticTransformBroadcaster tf(helper);
+  srf_tf::StaticTransformBroadcaster tf(helper);
   for (const char* frame : {"camera_color_optical_frame", "camera_depth_optical_frame"}) {
     srf_engine::msgs::TransformStamped t;
     t.header.frame_id = "base_link";

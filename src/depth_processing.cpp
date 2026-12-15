@@ -4,7 +4,7 @@
 #include <cmath>
 #include <random>
 
-#include "srf_engine/tf/math.hpp"
+#include "srf_engine/math.hpp"
 
 namespace realsense_srf {
 namespace {
@@ -71,7 +71,7 @@ std::optional<srf_engine::msgs::Transform> fit_floor(const std::vector<std::uint
     for (int x = 0; x < camera.width; x += 4) {
       const double z = depth_mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(camera.width) + static_cast<std::size_t>(x)] / 1000.0;
       if (z < 0.15 || z > 2.0) continue;
-      const auto p = srf_engine::tfmath::apply(base_from_optical, deproject(camera, x, y, z));
+      const auto p = srf_engine::math::apply(base_from_optical, deproject(camera, x, y, z));
       if (std::abs(p.z - floor_z) > 0.06) continue;
       if (body.enabled() && p.x > body.x_min && p.x < body.x_max && std::abs(p.y) < body.y_abs) continue;
       pts.push_back(p);
@@ -124,10 +124,10 @@ std::optional<srf_engine::msgs::Transform> fit_floor(const std::vector<std::uint
   const double s = std::hypot(axis.x, axis.y, axis.z), angle = std::asin(std::min(1.0, s));
   if (angle > 5.0 * kPi / 180.0) return std::nullopt;
   srf_engine::msgs::Transform fix;
-  fix.rotation = s < 1e-9 ? srf_engine::msgs::Quaternion{0, 0, 0, 1} : srf_engine::tfmath::from_axis_angle({axis.x / s, axis.y / s, axis.z / s}, angle);
-  fix.translation = {0, 0, floor_z - srf_engine::tfmath::rotate(fix.rotation, srf_engine::msgs::Vector3{0, 0, sol[2]}).z};  // (0, 0, c) on the plane → floor_z
+  fix.rotation = s < 1e-9 ? srf_engine::msgs::Quaternion{0, 0, 0, 1} : srf_engine::math::from_axis_angle({axis.x / s, axis.y / s, axis.z / s}, angle);
+  fix.translation = {0, 0, floor_z - srf_engine::math::rotate(fix.rotation, srf_engine::msgs::Vector3{0, 0, sol[2]}).z};  // (0, 0, c) on the plane → floor_z
   if (std::abs(fix.translation.z) > 0.04) return std::nullopt;
-  return srf_engine::tfmath::compose(fix, base_from_optical);
+  return srf_engine::math::compose(fix, base_from_optical);
 }
 
 std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcessingOptions& options) {
@@ -153,22 +153,22 @@ std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcess
       out.dz_m = fixed->translation.z - base_from_depth.translation.z;
     }
   // The color lens moves with the depth lens (one module): apply the same correction in the base frame
-  out.base_from_color = srf_engine::tfmath::compose(srf_engine::tfmath::compose(fixed_depth, srf_engine::tfmath::inverse(base_from_depth)), input.base_from_color);
+  out.base_from_color = srf_engine::math::compose(srf_engine::math::compose(fixed_depth, srf_engine::math::inverse(base_from_depth)), input.base_from_color);
   if (options.body.enabled())  // the robot's own body (whatever the height: base, folded arm)
     for (int y = 0; y < dk.height; ++y)
       for (int x = 0; x < dk.width; ++x) {
         auto& v = mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(dk.width) + static_cast<std::size_t>(x)];
         if (v == 0) continue;
-        const auto q = srf_engine::tfmath::apply(fixed_depth, deproject(dk, x, y, v / 1000.0));
+        const auto q = srf_engine::math::apply(fixed_depth, deproject(dk, x, y, v / 1000.0));
         if (q.x > options.body.x_min && q.x < options.body.x_max && std::abs(q.y) < options.body.y_abs) v = 0;
       }
   if (options.fill.enabled) out.filled = fill_depth_gaps(mm, dk.width, dk.height, options.fill.max_gap_px, options.fill.max_diff_mm);
   // Align to color (the lenses' relative pose from the two input poses)
-  const auto cfd = srf_engine::tfmath::compose(srf_engine::tfmath::inverse(input.base_from_color), base_from_depth);
+  const auto cfd = srf_engine::math::compose(srf_engine::math::inverse(input.base_from_color), base_from_depth);
   CameraExtrinsics e;
-  const auto o = srf_engine::tfmath::apply(cfd, srf_engine::msgs::Vector3{0, 0, 0});
+  const auto o = srf_engine::math::apply(cfd, srf_engine::msgs::Vector3{0, 0, 0});
   for (int col = 0; col < 3; ++col) {
-    const auto v = srf_engine::tfmath::apply(cfd, srf_engine::msgs::Vector3{col == 0 ? 1.0 : 0.0, col == 1 ? 1.0 : 0.0, col == 2 ? 1.0 : 0.0});
+    const auto v = srf_engine::math::apply(cfd, srf_engine::msgs::Vector3{col == 0 ? 1.0 : 0.0, col == 1 ? 1.0 : 0.0, col == 2 ? 1.0 : 0.0});
     e.r[0 * 3 + col] = v.x - o.x, e.r[1 * 3 + col] = v.y - o.y, e.r[2 * 3 + col] = v.z - o.z;
   }
   e.t[0] = o.x, e.t[1] = o.y, e.t[2] = o.z;

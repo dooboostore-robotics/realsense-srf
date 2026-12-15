@@ -13,8 +13,8 @@
 #include "realsense_srf/depth_processing.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
-#include "srf_engine/tf/tf.hpp"
-#include "srf_engine/tf/tf_topics.hpp"
+#include "srf_tf/buffer.hpp"
+#include "srf_tf/tf_topics.hpp"
 
 namespace realsense_srf {
 
@@ -42,7 +42,7 @@ class DepthProcessorNode final : public srf_engine::Node {
  public:
   // Pixels the camera sees of the robot itself at time `stamp` (e.g. a gripper whose shape depends on how far it is open).
   // Called on the worker thread for each frame; `tf` is this node's TF buffer.
-  using MaskProvider = std::function<std::vector<Polygon>(const srf_engine::Buffer& tf, double stamp)>;
+  using MaskProvider = std::function<std::vector<Polygon>(const srf_tf::Buffer& tf, double stamp)>;
 
   explicit DepthProcessorNode(srf_engine::Context& context, std::string name = "depth_processor",
                               std::map<std::string, srf_engine::ParamValue> parameters = {});
@@ -64,9 +64,9 @@ class DepthProcessorNode final : public srf_engine::Node {
   srf_engine::Parameter<double> max_range_m_, floor_z_, fill_diff_m_, data_timeout_;
   srf_engine::Parameter<std::int64_t> fill_gap_;
   srf_engine::Parameter<std::vector<double>> body_box_;
-  srf_engine::Buffer tf_buffer_;
-  std::unique_ptr<srf_engine::TransformListener> tf_listener_;
-  std::unique_ptr<srf_engine::TransformBroadcaster> tf_broadcaster_;
+  srf_tf::Buffer tf_buffer_;
+  std::unique_ptr<srf_tf::TransformListener> tf_listener_;
+  std::unique_ptr<srf_tf::TransformBroadcaster> tf_broadcaster_;
   srf_engine::Subscription<srf_engine::msgs::Image> color_subscription_, depth_subscription_;
   srf_engine::Timer diagnostics_timer_;
   std::mutex mutex_;  // guards everything below

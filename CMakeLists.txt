@@ -20,6 +20,18 @@ if(NOT TARGET srf_engine::srf_engine)
   endif()
 endif()
 
+# srf_tf::srf_tf (TF buffer, listener, broadcasters): from the parent project, or a srf-tf checkout next to this repo.
+if(NOT TARGET srf_tf::srf_tf)
+  set(SRF_TF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-tf" CACHE PATH "srf-tf checkout (fetched from GitHub when missing)")
+  if(EXISTS "${SRF_TF_DIR}/CMakeLists.txt")
+    add_subdirectory(${SRF_TF_DIR} srf_tf_build)
+  else()
+    include(FetchContent)
+    FetchContent_Declare(srf_tf GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-tf.git GIT_TAG main GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(srf_tf)
+  endif()
+endif()
+
 option(REALSENSE_SRF_BUILD_TESTS "Build realsense_srf tests" ${PROJECT_IS_TOP_LEVEL})
 
 # Camera interface, frame helpers (JPEG, decimation, depth→color alignment) and the image sensor node.
@@ -29,11 +41,12 @@ add_library(realsense_srf STATIC
   src/nodes/realsense.cpp
   src/realsense_sensor.cpp
   src/frame_encode.cpp
+  src/align_depth.cpp
   src/depth_processing.cpp
   src/nodes/depth_processor.cpp)
 add_library(realsense_srf::realsense_srf ALIAS realsense_srf)
 target_include_directories(realsense_srf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(realsense_srf PUBLIC srf_engine::srf_engine JPEG::JPEG)
+target_link_libraries(realsense_srf PUBLIC srf_engine::srf_engine srf_tf::srf_tf JPEG::JPEG)
 
 # The real device (librealsense2). Built only when librealsense2 is found; check with if(TARGET realsense_srf::device).
 # Point REALSENSE_SRF_LIBREALSENSE_ROOT, CMAKE_PREFIX_PATH or PKG_CONFIG_PATH at a non-standard install.
