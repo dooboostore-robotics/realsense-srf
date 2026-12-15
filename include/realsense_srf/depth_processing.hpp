@@ -61,6 +61,18 @@ struct ProcessedDepth {
   std::size_t filled = 0;                // pixels filled (depth image)
 };
 
+// Polygons (0..1000 image coordinates, even-odd) → width x height, 1 where a pixel center is inside.
+std::vector<std::uint8_t> mask_image(int width, int height, const std::vector<Polygon>& mask);
+
+// Pinhole intrinsics from fields of view (principal point at the image center); vfov_deg <= 0 → fy = fx.
+CameraIntrinsics pinhole(int width, int height, double hfov_deg, double vfov_deg);
+
+// 16UC1 Image → width x height mm values (row-major). Empty when the image is not 16UC1 or too short.
+std::vector<std::uint16_t> depth_mm_of(const srf_engine::msgs::Image& image);
+
+// color_from_depth as a TF transform (a depth optical-frame point → color optical frame) → CameraExtrinsics.
+CameraExtrinsics extrinsics_of(const srf_engine::msgs::Transform& color_from_depth);
+
 // Number of pixels filled. mm is width x height, row-major.
 std::size_t fill_depth_gaps(std::vector<std::uint16_t>& mm, int width, int height, int max_gap, double max_diff_mm);
 

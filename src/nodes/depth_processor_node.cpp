@@ -10,31 +10,6 @@
 namespace realsense_srf {
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-
-CameraIntrinsics pinhole(int width, int height, double hfov_deg, double vfov_deg) {
-  CameraIntrinsics k;
-  k.width = width, k.height = height;
-  k.fx = (width * 0.5) / std::tan(hfov_deg * kPi / 360.0);
-  k.fy = vfov_deg > 0.0 ? (height * 0.5) / std::tan(vfov_deg * kPi / 360.0) : k.fx;
-  k.cx = width * 0.5, k.cy = height * 0.5;
-  return k;
-}
-
-std::vector<std::uint16_t> depth_mm_of(const srf_engine::msgs::Image& image) {
-  const int w = static_cast<int>(image.width), h = static_cast<int>(image.height);
-  const std::size_t step = image.step > 0 ? image.step : static_cast<std::size_t>(w) * 2;
-  if (image.encoding != "16UC1" || w <= 0 || h <= 0 || image.data.size() < step * static_cast<std::size_t>(h)) return {};
-  std::vector<std::uint16_t> mm(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
-  for (int y = 0; y < h; ++y)
-    for (int x = 0; x < w; ++x) {
-      const std::size_t at = static_cast<std::size_t>(y) * step + static_cast<std::size_t>(x) * 2;
-      mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] =
-          static_cast<std::uint16_t>(image.data[at] | (image.data[at + 1] << 8));
-    }
-  return mm;
-}
-
 double wall_seconds() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }

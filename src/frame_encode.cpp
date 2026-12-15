@@ -80,6 +80,37 @@ std::vector<std::uint8_t> encode_jpeg_rgb(const std::uint8_t* bytes, int width, 
   return result;
 }
 
+std::vector<std::uint8_t> decode_jpeg_rgb(const std::uint8_t* jpeg, std::size_t size, int& width, int& height) {
+  if (jpeg == nullptr || size == 0) return {};
+  jpeg_decompress_struct decompressor{};
+  JpegErrorManager error{};
+  decompressor.err = jpeg_std_error(&error.pub);
+  error.pub.error_exit = jpeg_error_exit;
+  std::vector<std::uint8_t> rgb;
+  bool created = false;
+  if (setjmp(error.jump) != 0) {
+    if (created) jpeg_destroy_decompress(&decompressor);
+    return {};
+  }
+  jpeg_create_decompress(&decompressor);
+  created = true;
+  jpeg_mem_src(&decompressor, jpeg, static_cast<unsigned long>(size));
+  jpeg_read_header(&decompressor, TRUE);
+  decompressor.out_color_space = JCS_RGB;
+  decompressor.dct_method = JDCT_FASTEST;
+  jpeg_start_decompress(&decompressor);
+  const int w = static_cast<int>(decompressor.output_width), h = static_cast<int>(decompressor.output_height);
+  rgb.resize(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3);
+  while (decompressor.output_scanline < decompressor.output_height) {
+    JSAMPROW row = rgb.data() + static_cast<std::size_t>(decompressor.output_scanline) * static_cast<std::size_t>(w) * 3;
+    jpeg_read_scanlines(&decompressor, &row, 1);
+  }
+  jpeg_finish_decompress(&decompressor);
+  jpeg_destroy_decompress(&decompressor);
+  width = w, height = h;
+  return rgb;
+}
+
 void decimate_rgb(const std::uint8_t* src, int width, int height, int stride, int factor, bool bgr, std::uint8_t* out) {
   const int ow = width / factor, oh = height / factor;
   for (int y = 0; y < oh; ++y) {

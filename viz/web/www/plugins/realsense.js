@@ -1,13 +1,23 @@
 import { button, buttonRow, row, setLevel } from './util.js';
+import { initCamera } from './realsense_camera.js';
 
-// RealSense panel (realsense_srf):
+// RealSense panel (realsense_srf) and the "Camera" tab (realsense_camera.js — color · depth · point cloud):
 //   camera     — the diagnostics status from RealSenseSensor: level, message, color/depth fps and frame age.
+//   streams    — color · depth · point cloud on/off (RealSenseNode enable_color · enable_depth · pointcloud through params/set;
+//                the state comes back in the same diagnostics status).
 //   processing — when a DepthProcessorNode runs: one toggle per step through its parameters (params/set) and this
 //                frame's floor correction / filled pixels from <process>/pose. Hidden until that topic arrives.
-// Module URL options: ?status=<diagnostics name> · ?node=<depth processor node> · ?process=<processed depth topic>
+// Module URL options: ?status=<diagnostics name> · ?camera=<RealSenseNode> · ?node=<depth processor node> · ?process=<processed depth topic>
+//   · ?color=<color topic> · ?depth=<raw depth topic> · ?points=<point cloud topic>
 const params = new URL(import.meta.url).searchParams;
 const NAME = params.get('status') || 'RealSense D435';
 const NODE = params.get('node') || 'depth_processor';
+const CAMERA = params.get('camera') || 'realsense';
+const STREAMS = [  // [diagnostics key, RealSenseNode parameter, label]
+  ['color_enabled', 'enable_color', 'color'],
+  ['depth_enabled', 'enable_depth', 'depth'],
+  ['pointcloud', 'pointcloud', 'point cloud'],
+];
 const POSE_TOPIC = `${params.get('process') || 'camera/depth/image_rect_raw/process'}/pose`;
 const LEVELS = ['ok', 'warn', 'bad'];
 const STEPS = [
@@ -19,6 +29,13 @@ const STEPS = [
 ];
 
 export function init(host) {
+  initCamera(host, {
+    title: NAME,
+    color: params.get('color') || 'camera/color/image_raw',
+    depth: params.get('depth') || 'camera/depth/image_rect_raw',
+    process: params.get('process') || 'camera/depth/image_rect_raw/process',
+    points: params.get('points') || 'camera/depth/color/points',
+  });
   const body = host.addPanel('RealSense');
   const status = row(body, 'status');
   const color = row(body, 'color');
@@ -27,13 +44,31 @@ export function init(host) {
   const device = row(body, 'device');
   const topics = row(body, 'topics');
   for (const node of [color, depth]) node.style.fontWeight = '600';
+  // Streams on/off: the buttons set RealSenseNode's parameters; the state shows once the next diagnostics arrive (~1 s)
+  const streamRow = row(body, 'streams');
+  const streamButtons = buttonRow(body);
+  const streamToggles = {};
+  for (const [key, param, label] of STREAMS) {
+    const b = button(streamButtons, label, async () => {
+      const values = new Map(((latest && latest.values) || []).map((entry) => [entry.key, entry.value]));
+      const next = values.get(key) !== 'on';
+      b.disabled = true;
+      const r = await host.rpc('params/set', { node: CAMERA, parameters: { [param]: next } })
+        .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
+      b.disabled = false;
+      const result = (r.results || [])[0] || {};
+      host.toast?.(result.successful ? `${label}: ${next ? 'on' : 'off'}` : `${label}: ${result.reason || 'failed'}`);
+    });
+    b.title = `RealSenseNode (${CAMERA}) parameter ${param}`;
+    streamToggles[key] = b;
+  }
 
   let latest = null;
   let at = 0;
   const show = () => {
     if (!latest || performance.now() - at > 3000) {
       setLevel(status, `no data (${NAME})`);
-      for (const node of [color, depth, frames, device, topics]) setLevel(node, '-');
+      for (const node of [color, depth, frames, device, topics, streamRow]) setLevel(node, '-');
       return;
     }
     const values = new Map((latest.values || []).map((entry) => [entry.key, entry.value]));
@@ -45,6 +80,8 @@ export function init(host) {
     setLevel(frames, `color ${get('color_frames')} · depth ${get('depth_frames')}`);
     setLevel(device, `serial ${get('serial')} · fw ${get('firmware')}`);
     setLevel(topics, `${get('color_topic')} · ${get('depth_topic')}`);
+    setLevel(streamRow, STREAMS.map(([key, , label]) => `${label} ${get(key)}`).join(' · '));
+    for (const [key, , label] of STREAMS) streamToggles[key].textContent = `${label} ${get(key) === 'on' ? 'off' : 'on'}`;
   };
 
   host.onTopic('diagnostics', (message) => {

@@ -32,11 +32,19 @@ RealSenseSensor::RealSenseSensor(srf_engine::Context& context, RealSenseCamera& 
 
 bool RealSenseSensor::is_connected() const { return device_.is_connected(); }
 
+void RealSenseSensor::set_switches(srf_engine::Parameter<bool> color, srf_engine::Parameter<bool> depth,
+                                   srf_engine::Parameter<bool> pointcloud) {
+  color_on_ = std::move(color);
+  depth_on_ = std::move(depth);
+  pointcloud_on_ = std::move(pointcloud);
+}
+
 bool RealSenseSensor::read(double time, double period) {
   (void)period;
   const double stamp = now();
 
-  if (auto frame = device_.take_color()) {
+  const bool color_on = !color_on_ || color_on_->value(), depth_on = !depth_on_ || depth_on_->value();
+  if (auto frame = color_on ? device_.take_color() : std::nullopt) {
     srf_engine::msgs::Image message;
     message.header = srf_engine::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, color_frame_};  // capture time
     message.width = frame->width;
@@ -52,7 +60,7 @@ bool RealSenseSensor::read(double time, double period) {
   }
 
   // Polling is faster than the stream (takes only new frames). A threshold equal to the period lets poll jitter skip frames (15 Hz became 9 Hz) → 3/4 period
-  if (time - last_depth_ >= 0.75 * depth_period_) {
+  if (depth_on && time - last_depth_ >= 0.75 * depth_period_) {
     if (auto frame = device_.take_depth()) {
       srf_engine::msgs::Image message;
       message.header = srf_engine::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, depth_frame_};  // capture time
@@ -127,6 +135,9 @@ void RealSenseSensor::publish_diagnostics(double time) {
       {"depth_age", fixed(stats.depth_age, 2)},
       {"color_topic", color_topic_},
       {"depth_topic", depth_topic_},
+      {"color_enabled", !color_on_ || color_on_->value() ? "on" : "off"},
+      {"depth_enabled", !depth_on_ || depth_on_->value() ? "on" : "off"},
+      {"pointcloud", pointcloud_on_ && pointcloud_on_->value() ? "on" : "off"},
   };
   srf_engine::msgs::DiagnosticArray array;
   array.header = srf_engine::msgs::Header{now(), color_frame_};

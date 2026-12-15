@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "srf_engine/context.hpp"
+#include "srf_engine/parameter.hpp"
 #include "srf_engine/sensor/sensor.hpp"
 
 namespace realsense_srf {
@@ -26,6 +28,10 @@ class RealSenseSensor final : public srf_engine::sensor::Sensor {
   [[nodiscard]] bool is_connected() const override;
   bool read(double time, double period) override;
 
+  // Runtime switches (RealSenseNode parameters enable_color · enable_depth · pointcloud): a stream that is off is neither
+  // taken nor published. All three are reported in diagnostics (color_enabled · depth_enabled · pointcloud) for the viewers.
+  void set_switches(srf_engine::Parameter<bool> color, srf_engine::Parameter<bool> depth, srf_engine::Parameter<bool> pointcloud);
+
   [[nodiscard]] std::uint64_t color_published() const { return color_published_; }
   [[nodiscard]] std::uint64_t depth_published() const { return depth_published_; }
 
@@ -34,6 +40,7 @@ class RealSenseSensor final : public srf_engine::sensor::Sensor {
   void update_rates(double time);
 
   RealSenseCamera& device_;
+  std::optional<srf_engine::Parameter<bool>> color_on_, depth_on_, pointcloud_on_;
   std::string color_topic_;
   std::string depth_topic_;
   std::string color_frame_;

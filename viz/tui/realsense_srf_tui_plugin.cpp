@@ -71,6 +71,8 @@ class RealSenseTab final : public ftxui::ComponentBase {
         row("frames", text("color " + get("color_frames") + " · depth " + get("depth_frames"))),
         row("device", text("serial " + get("serial") + " · fw " + get("firmware")) | dim),
         row("topics", text(get("color_topic") + " · " + get("depth_topic")) | dim),
+        // 켜고 끄기는 웹 · Qt 패널에서 (RealSenseNode 파라미터 enable_color · enable_depth · pointcloud)
+        row("streams", text("color " + get("color_enabled") + " · depth " + get("depth_enabled") + " · point cloud " + get("pointcloud"))),
     });
   }
 

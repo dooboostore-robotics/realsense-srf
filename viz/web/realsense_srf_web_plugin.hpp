@@ -6,17 +6,23 @@
 
 namespace realsense_srf::viz {
 
-// RealSense panel for the web viewer: the browser module /plugins/realsense.js (this repo's viz/web/www, which
-// configure() adds to the gateway's static folders) shows
+// RealSense for the web viewer: the browser module /plugins/realsense.js (this repo's viz/web/www, which
+// configure() adds to the gateway's static folders) adds
+//   - a "Camera" tab (realsense_camera.js): color, depth (processed when a DepthProcessorNode runs) and the colored point
+//     cloud (orbit · pan · zoom), with fps; configure() forwards those topics;
+// and a RealSense panel that shows
 //   - the camera's diagnostics status — level, message, color/depth fps and frame age (diagnostics is forwarded by default);
 //   - when a DepthProcessorNode runs: one toggle per processing step (mask, range, floor fit, body, gap filling) through
 //     the node's parameters (params/set), and this frame's floor correction and filled pixels (<processed_topic>/pose,
 //     forwarded by configure()).
-// Names other than the defaults reach the module as ?status= · ?node= · ?process=.
+// Names other than the defaults reach the module as ?status= · ?node= · ?process= · ?color= · ?depth= · ?points=.
 struct RealSenseWebOptions {
   std::string status_name = "RealSense D435";                          // RealSenseSensor's DiagnosticStatus name
   std::string depth_processor = "depth_processor";                     // DepthProcessorNode name
   std::string processed_topic = "camera/depth/image_rect_raw/process";  // its output_topic
+  std::string color_topic = "camera/color/image_raw";                  // RealSenseNode topics
+  std::string depth_topic = "camera/depth/image_rect_raw";
+  std::string points_topic = "camera/depth/color/points";
 };
 
 class RealSenseWebPlugin final : public srf_viz::web::VizWebPlugin {

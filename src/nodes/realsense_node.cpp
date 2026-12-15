@@ -1,15 +1,44 @@
 #include "realsense_srf/nodes/realsense_node.hpp"
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <utility>
+#include <vector>
 
+#include "realsense_srf/depth_processing.hpp"
+#include "realsense_srf/frame_encode.hpp"
+#include "realsense_srf/point_cloud.hpp"
 #include "realsense_srf/realsense_camera.hpp"
 #include "realsense_srf/realsense_sensor.hpp"
+#include "srf_engine/qos.hpp"
 #include "srf_engine/sensor/sensor_manager.hpp"
 
 namespace realsense_srf {
 
 namespace {
+
 bool positive(double value) { return value > 0.0; }
+bool fov(double value) { return value > 1.0 && value < 179.0; }
+
+// Color Image (jpeg, rgb8 or bgr8) → RGB8, stride width * 3. Empty when it can't be read.
+std::vector<std::uint8_t> rgb_of(const srf_engine::msgs::Image& image, int& width, int& height) {
+  if (image.encoding == "jpeg") return decode_jpeg_rgb(image.data.data(), image.data.size(), width, height);
+  if (image.encoding != "rgb8" && image.encoding != "bgr8") return {};
+  width = static_cast<int>(image.width), height = static_cast<int>(image.height);
+  const std::size_t row = static_cast<std::size_t>(width) * 3, step = image.step > 0 ? image.step : row;
+  if (width <= 0 || height <= 0 || step < row || image.data.size() < step * static_cast<std::size_t>(height)) return {};
+  std::vector<std::uint8_t> rgb(row * static_cast<std::size_t>(height));
+  const bool bgr = image.encoding == "bgr8";
+  for (int y = 0; y < height; ++y)
+    for (std::size_t x = 0; x < row; x += 3) {
+      const std::uint8_t* s = image.data.data() + static_cast<std::size_t>(y) * step + x;
+      std::uint8_t* d = rgb.data() + static_cast<std::size_t>(y) * row + x;
+      d[0] = bgr ? s[2] : s[0], d[1] = s[1], d[2] = bgr ? s[0] : s[2];
+    }
+  return rgb;
+}
+
 }  // namespace
 
 RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseCamera> camera, std::string name,
@@ -23,14 +52,46 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
     : Node(context, std::move(name), std::move(parameters)), camera_(camera) {
   const std::string color_topic = declare_parameter<std::string>("color_topic", "camera/color/image_raw");
   const std::string depth_topic = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw");
-  const std::string color_frame = declare_parameter<std::string>("color_frame", "camera_color_optical_frame");
-  const std::string depth_frame = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame");
+  color_frame_ = declare_parameter<std::string>("color_frame", "camera_color_optical_frame");
+  depth_frame_ = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame");
   const std::string diagnostics_topic = declare_parameter<std::string>("diagnostics_topic", "diagnostics");
   const double period = declare_parameter<double>("period", 1.0 / 30.0, positive);
   const double depth_period = declare_parameter<double>("depth_period", 0.2, positive);
+  color_on_ = declare_parameter<bool>("enable_color", true);
+  depth_on_ = declare_parameter<bool>("enable_depth", true);
+  pointcloud_on_ = declare_parameter<bool>("pointcloud", false);
+  pointcloud_topic_ = declare_parameter<std::string>("pointcloud_topic", "camera/depth/color/points");
+  color_hfov_ = declare_parameter<double>("color_hfov_deg", 70.36, fov);
+  depth_hfov_ = declare_parameter<double>("depth_hfov_deg", 89.90, fov);
+  depth_vfov_ = declare_parameter<double>("depth_vfov_deg", 58.63, fov);
+
+  // The point cloud reads this node's own image topics, so it sees exactly what every other consumer sees.
+  tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
+  color_subscription_ = subscribe<srf_engine::msgs::Image>(color_topic, [this](const srf_engine::msgs::Image& m) {
+    if (!pointcloud_on_.value()) return;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      colors_.push_back(m);
+      if (colors_.size() > 8) colors_.pop_front();
+      fresh_ = true;
+    }
+    cv_.notify_one();
+  }, srf_engine::QOS_SENSOR_DATA);
+  depth_subscription_ = subscribe<srf_engine::msgs::Image>(depth_topic, [this](const srf_engine::msgs::Image& m) {
+    if (!pointcloud_on_.value()) return;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      depth_ = m;
+      fresh_ = true;
+    }
+    cv_.notify_one();
+  }, srf_engine::QOS_SENSOR_DATA);
+  worker_ = std::thread([this] { point_cloud_loop(); });
+
   camera_.start();
-  sensor_ = std::make_unique<RealSenseSensor>(context, camera_, color_topic, depth_topic, color_frame, depth_frame,
+  sensor_ = std::make_unique<RealSenseSensor>(context, camera_, color_topic, depth_topic, color_frame_, depth_frame_,
                                               diagnostics_topic, depth_period);
+  sensor_->set_switches(color_on_, depth_on_, pointcloud_on_);
   if (!context.sensors().add(*sensor_, this->name(), period)) {
     logger().warn("RealSenseNode: could not register sensor '%s' (name taken?)", this->name().c_str());
   }
@@ -39,6 +100,73 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
 RealSenseNode::~RealSenseNode() {
   context().sensors().remove(name());
   camera_.stop();
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    closing_ = true;
+  }
+  cv_.notify_all();
+  if (worker_.joinable()) worker_.join();
+}
+
+void RealSenseNode::set_mask_provider(MaskProvider provider) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  mask_provider_ = std::move(provider);
+}
+
+void RealSenseNode::point_cloud_loop() {
+  double last = -1.0;
+  while (true) {
+    srf_engine::msgs::Image depth, color;
+    MaskProvider mask_provider;
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
+      cv_.wait_for(lock, std::chrono::milliseconds(200), [&] { return closing_ || fresh_; });
+      if (closing_) return;
+      fresh_ = false;
+      if (!depth_ || colors_.empty() || depth_->header.stamp <= last) continue;
+      // The color frame captured with this depth frame: nearest stamp. Pairing with "the latest color" mixed frames
+      // from different moments while the arm moved — the gripper's color landed on the floor behind it.
+      const double stamp = depth_->header.stamp;
+      const auto nearest = std::min_element(colors_.begin(), colors_.end(), [stamp](const auto& a, const auto& b) {
+        return std::abs(a.header.stamp - stamp) < std::abs(b.header.stamp - stamp);
+      });
+      constexpr double kSyncSlop = 0.02;  // s — under half a frame at 30 fps
+      if (std::abs(nearest->header.stamp - stamp) > kSyncSlop) {
+        if (colors_.back().header.stamp > stamp + kSyncSlop) depth_.reset();  // its color is gone: no match will come
+        continue;
+      }
+      depth = std::move(*depth_);
+      color = *nearest;
+      depth_.reset();
+      mask_provider = mask_provider_;
+      last = depth.header.stamp;
+    }
+    const std::string topic = pointcloud_topic_.value();
+    if (!pointcloud_on_.value() || topic.empty()) continue;
+    const auto depth_mm = depth_mm_of(depth);
+    int color_width = 0, color_height = 0;
+    const auto rgb = rgb_of(color, color_width, color_height);
+    if (depth_mm.empty() || rgb.empty()) continue;
+    CameraExtrinsics color_from_depth;
+    try {
+      color_from_depth = extrinsics_of(tf_buffer_.lookup_transform(color_frame_, depth_frame_, depth.header.stamp).transform);
+    } catch (const std::exception&) {
+      continue;  // no TF for that time yet
+    }
+    std::vector<Polygon> color_mask;
+    if (mask_provider) {
+      try {
+        color_mask = mask_provider(tf_buffer_, depth.header.stamp);
+      } catch (const std::exception&) {
+        continue;  // the provider needs TF that is not there yet
+      }
+    }
+    auto cloud = make_point_cloud(depth_mm,
+                                  pinhole(static_cast<int>(depth.width), static_cast<int>(depth.height), depth_hfov_.value(), depth_vfov_.value()),
+                                  rgb, pinhole(color_width, color_height, color_hfov_.value(), 0.0), color_from_depth, color_mask);
+    cloud.header = srf_engine::msgs::Header{depth.header.stamp, depth_frame_};
+    publish<srf_engine::msgs::PointCloud2>(topic, std::move(cloud), srf_engine::QOS_SENSOR_DATA);
+  }
 }
 
 }  // namespace realsense_srf

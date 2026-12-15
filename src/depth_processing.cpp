@@ -17,18 +17,9 @@ srf_engine::msgs::Vector3 deproject(const CameraIntrinsics& k, int x, int y, dou
 
 void mask_out(std::vector<std::uint16_t>& mm, int width, int height, const std::vector<Polygon>& mask) {
   if (mask.empty()) return;
-  const auto inside = [&](double u, double v) {
-    for (const auto& poly : mask) {
-      bool in = false;
-      for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
-        if ((poly[i][1] > v) != (poly[j][1] > v) && u < (poly[j][0] - poly[i][0]) * (v - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) in = !in;
-      if (in) return true;
-    }
-    return false;
-  };
-  for (int y = 0; y < height; ++y)
-    for (int x = 0; x < width; ++x)
-      if (inside((x + 0.5) / width * 1000.0, (y + 0.5) / height * 1000.0)) mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = 0;
+  const auto hidden = mask_image(width, height, mask);
+  for (std::size_t i = 0; i < mm.size() && i < hidden.size(); ++i)
+    if (hidden[i] != 0) mm[i] = 0;
 }
 
 }  // namespace
@@ -130,6 +121,59 @@ std::optional<srf_engine::msgs::Transform> fit_floor(const std::vector<std::uint
   return srf_engine::math::compose(fix, base_from_optical);
 }
 
+std::vector<std::uint8_t> mask_image(int width, int height, const std::vector<Polygon>& mask) {
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(std::max(width, 0)) * static_cast<std::size_t>(std::max(height, 0)), 0);
+  if (mask.empty()) return out;
+  const auto inside = [&](double u, double v) {
+    for (const auto& poly : mask) {
+      if (poly.size() < 3) continue;
+      bool in = false;
+      for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
+        if ((poly[i][1] > v) != (poly[j][1] > v) && u < (poly[j][0] - poly[i][0]) * (v - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) in = !in;
+      if (in) return true;
+    }
+    return false;
+  };
+  for (int y = 0; y < height; ++y)
+    for (int x = 0; x < width; ++x)
+      if (inside((x + 0.5) / width * 1000.0, (y + 0.5) / height * 1000.0)) out[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = 1;
+  return out;
+}
+
+CameraIntrinsics pinhole(int width, int height, double hfov_deg, double vfov_deg) {
+  CameraIntrinsics k;
+  k.width = width, k.height = height;
+  k.fx = (width * 0.5) / std::tan(hfov_deg * kPi / 360.0);
+  k.fy = vfov_deg > 0.0 ? (height * 0.5) / std::tan(vfov_deg * kPi / 360.0) : k.fx;
+  k.cx = width * 0.5, k.cy = height * 0.5;
+  return k;
+}
+
+std::vector<std::uint16_t> depth_mm_of(const srf_engine::msgs::Image& image) {
+  const int w = static_cast<int>(image.width), h = static_cast<int>(image.height);
+  const std::size_t step = image.step > 0 ? image.step : static_cast<std::size_t>(w) * 2;
+  if (image.encoding != "16UC1" || w <= 0 || h <= 0 || image.data.size() < step * static_cast<std::size_t>(h)) return {};
+  std::vector<std::uint16_t> mm(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const std::size_t at = static_cast<std::size_t>(y) * step + static_cast<std::size_t>(x) * 2;
+      mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] =
+          static_cast<std::uint16_t>(image.data[at] | (image.data[at + 1] << 8));
+    }
+  return mm;
+}
+
+CameraExtrinsics extrinsics_of(const srf_engine::msgs::Transform& color_from_depth) {
+  CameraExtrinsics e;
+  const auto o = srf_engine::math::apply(color_from_depth, srf_engine::msgs::Vector3{0, 0, 0});
+  for (int col = 0; col < 3; ++col) {
+    const auto v = srf_engine::math::apply(color_from_depth, srf_engine::msgs::Vector3{col == 0 ? 1.0 : 0.0, col == 1 ? 1.0 : 0.0, col == 2 ? 1.0 : 0.0});
+    e.r[0 * 3 + col] = v.x - o.x, e.r[1 * 3 + col] = v.y - o.y, e.r[2 * 3 + col] = v.z - o.z;
+  }
+  e.t[0] = o.x, e.t[1] = o.y, e.t[2] = o.z;
+  return e;
+}
+
 std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcessingOptions& options) {
   const auto& dk = input.depth;
   const auto& ck = input.color;
@@ -165,14 +209,7 @@ std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcess
   if (options.fill.enabled) out.filled = fill_depth_gaps(mm, dk.width, dk.height, options.fill.max_gap_px, options.fill.max_diff_mm);
   // Align to color (the lenses' relative pose from the two input poses)
   const auto cfd = srf_engine::math::compose(srf_engine::math::inverse(input.base_from_color), base_from_depth);
-  CameraExtrinsics e;
-  const auto o = srf_engine::math::apply(cfd, srf_engine::msgs::Vector3{0, 0, 0});
-  for (int col = 0; col < 3; ++col) {
-    const auto v = srf_engine::math::apply(cfd, srf_engine::msgs::Vector3{col == 0 ? 1.0 : 0.0, col == 1 ? 1.0 : 0.0, col == 2 ? 1.0 : 0.0});
-    e.r[0 * 3 + col] = v.x - o.x, e.r[1 * 3 + col] = v.y - o.y, e.r[2 * 3 + col] = v.z - o.z;
-  }
-  e.t[0] = o.x, e.t[1] = o.y, e.t[2] = o.z;
-  out.mm = align_depth_to_color(mm, dk, ck, e);
+  out.mm = align_depth_to_color(mm, dk, ck, extrinsics_of(cfd));
   out.width = ck.width, out.height = ck.height;
   return out;
 }
