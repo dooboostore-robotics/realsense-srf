@@ -1,4 +1,4 @@
-#include "realsense_srf/depth_processor_node.hpp"
+#include "realsense_srf/nodes/depth_processor.hpp"
 
 #include <chrono>
 #include <cmath>

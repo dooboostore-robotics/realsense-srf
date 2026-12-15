@@ -26,11 +26,11 @@ option(REALSENSE_SRF_BUILD_TESTS "Build realsense_srf tests" ${PROJECT_IS_TOP_LE
 # Needs no librealsense2, so a simulator can implement RealSenseCamera and reuse the node.
 find_package(JPEG REQUIRED)
 add_library(realsense_srf STATIC
-  src/realsense_node.cpp
+  src/nodes/realsense.cpp
   src/realsense_sensor.cpp
   src/frame_encode.cpp
   src/depth_processing.cpp
-  src/depth_processor_node.cpp)
+  src/nodes/depth_processor.cpp)
 add_library(realsense_srf::realsense_srf ALIAS realsense_srf)
 target_include_directories(realsense_srf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(realsense_srf PUBLIC srf_engine::srf_engine JPEG::JPEG)
