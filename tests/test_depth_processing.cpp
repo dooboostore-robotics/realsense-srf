@@ -1,4 +1,5 @@
 // Depth processing (depth_processing.hpp): gap filling, floor fit, the whole pipeline
+#include <algorithm>
 #include <cmath>
 
 #include "realsense_srf/depth_processing.hpp"
