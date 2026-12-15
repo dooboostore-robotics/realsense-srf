@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The node headers end in `_node` like their classes: `realsense_srf/nodes/realsense.hpp` → `realsense_node.hpp`, `nodes/depth_processor.hpp` → `depth_processor_node.hpp` (`RealSenseNode`, `DepthProcessorNode` unchanged).
 - Follows the renamed engine and viewer libraries: `srf_engine::` / `srf_engine::srf_engine`, viewer plugins on `srf_viz::qt`, `srf_viz::tui` and `srf_viz::web` (ROS-style: repo name = include folder = namespace = CMake target). Wire, topic, service and action names are unchanged.
 
 ### Added

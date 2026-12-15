@@ -36,7 +36,7 @@ camera/depth/image_rect_raw ─► mask ─► range ─► floor fit ─► bod
 ```
 
 ```cpp
-#include "realsense_srf/nodes/depth_processor.hpp"
+#include "realsense_srf/nodes/depth_processor_node.hpp"
 
 realsense_srf::DepthProcessorNode depth(context, "depth_processor", {
     {"floor_fit", true}, {"floor_z", -0.01},                                   // base_link is 1 cm above the floor
@@ -173,7 +173,7 @@ Add the library to your build as in [Getting started › 7](#7-use-it-in-your-pr
 
 ```cpp
 #include "realsense_srf/realsense_device.hpp"
-#include "realsense_srf/nodes/realsense.hpp"
+#include "realsense_srf/nodes/realsense_node.hpp"
 
 realsense_srf::RealSenseDevice::Options options;   // device defaults below
 realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseDevice>(options));

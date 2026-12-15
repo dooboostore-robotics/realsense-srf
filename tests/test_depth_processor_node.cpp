@@ -5,7 +5,7 @@
 #include <string>
 #include <thread>
 
-#include "realsense_srf/nodes/depth_processor.hpp"
+#include "realsense_srf/nodes/depth_processor_node.hpp"
 #include "srf_tf/tf_topics.hpp"
 #include "srf_engine/util/json.hpp"
 #include "test_framework.hpp"

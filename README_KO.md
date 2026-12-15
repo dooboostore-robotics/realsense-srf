@@ -36,7 +36,7 @@ camera/depth/image_rect_raw ─► mask ─► range ─► floor fit ─► bod
 ```
 
 ```cpp
-#include "realsense_srf/nodes/depth_processor.hpp"
+#include "realsense_srf/nodes/depth_processor_node.hpp"
 
 realsense_srf::DepthProcessorNode depth(context, "depth_processor", {
     {"floor_fit", true}, {"floor_z", -0.01},                                   // base_link 는 바닥에서 1 cm 위
@@ -173,7 +173,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 
 ```cpp
 #include "realsense_srf/realsense_device.hpp"
-#include "realsense_srf/nodes/realsense.hpp"
+#include "realsense_srf/nodes/realsense_node.hpp"
 
 realsense_srf::RealSenseDevice::Options options;   // device 기본값은 아래 참고
 realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseDevice>(options));

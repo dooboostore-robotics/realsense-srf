@@ -1,4 +1,4 @@
-#include "realsense_srf/nodes/realsense.hpp"
+#include "realsense_srf/nodes/realsense_node.hpp"
 
 #include <utility>
 
