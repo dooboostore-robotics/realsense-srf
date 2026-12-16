@@ -50,13 +50,22 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealS
 RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& camera, std::string name,
                              std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)), camera_(camera) {
-  const std::string color_topic = declare_parameter<std::string>("color_topic", "camera/color/image_raw");
-  const std::string depth_topic = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw");
-  color_frame_ = declare_parameter<std::string>("color_frame", "camera_color_optical_frame");
-  depth_frame_ = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame");
-  const std::string diagnostics_topic = declare_parameter<std::string>("diagnostics_topic", "diagnostics");
-  const double period = declare_parameter<double>("period", 1.0 / 30.0, positive);
-  const double depth_period = declare_parameter<double>("depth_period", 0.2, positive);
+  // 토픽 · 프레임은 켤 때 센서와 구독에 박혀 읽기 전용 (ROS 2 read_only). pointcloud_topic 은 발행 때마다 읽어 그대로 둔다
+  const srf_engine::msgs::rcl_interfaces::ParameterDescriptor read_only{.read_only = true};
+  const std::string color_topic = declare_parameter<std::string>("color_topic", "camera/color/image_raw", read_only);
+  const std::string depth_topic = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw", read_only);
+  color_frame_ = declare_parameter<std::string>("color_frame", "camera_color_optical_frame", read_only);
+  depth_frame_ = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame", read_only);
+  const std::string diagnostics_topic = declare_parameter<std::string>("diagnostics_topic", "diagnostics", read_only);
+  // 바꾸면 센서를 그 주기로 다시 등록 (RealSenseSensor 는 start/stop 이 없어 카메라는 그대로 돈다)
+  const double period = declare_parameter<double>("period", 1.0 / 30.0, positive, [this](const double& value) {
+    if (!sensor_) return;
+    this->context().sensors().remove(this->name());
+    if (!this->context().sensors().add(*sensor_, this->name(), value)) {
+      logger().warn("RealSenseNode: could not re-register sensor '%s'", this->name().c_str());
+    }
+  });
+  auto depth_period = declare_parameter<double>("depth_period", 0.2, positive);
   color_on_ = declare_parameter<bool>("enable_color", true);
   depth_on_ = declare_parameter<bool>("enable_depth", true);
   pointcloud_on_ = declare_parameter<bool>("pointcloud", false);
@@ -90,8 +99,9 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
 
   camera_.start();
   sensor_ = std::make_unique<RealSenseSensor>(context, camera_, color_topic, depth_topic, color_frame_, depth_frame_,
-                                              diagnostics_topic, depth_period);
+                                              diagnostics_topic, depth_period.value());
   sensor_->set_switches(color_on_, depth_on_, pointcloud_on_);
+  sensor_->set_depth_period(std::move(depth_period));
   if (!context.sensors().add(*sensor_, this->name(), period)) {
     logger().warn("RealSenseNode: could not register sensor '%s' (name taken?)", this->name().c_str());
   }

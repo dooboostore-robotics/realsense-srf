@@ -31,6 +31,8 @@ class RealSenseSensor final : public srf_engine::sensor::Sensor {
   // Runtime switches (RealSenseNode parameters enable_color · enable_depth · pointcloud): a stream that is off is neither
   // taken nor published. All three are reported in diagnostics (color_enabled · depth_enabled · pointcloud) for the viewers.
   void set_switches(srf_engine::Parameter<bool> color, srf_engine::Parameter<bool> depth, srf_engine::Parameter<bool> pointcloud);
+  // Runtime depth publish interval (RealSenseNode parameter depth_period); without it the constructor's depth_period is used.
+  void set_depth_period(srf_engine::Parameter<double> depth_period);
 
   [[nodiscard]] std::uint64_t color_published() const { return color_published_; }
   [[nodiscard]] std::uint64_t depth_published() const { return depth_published_; }
@@ -41,6 +43,7 @@ class RealSenseSensor final : public srf_engine::sensor::Sensor {
 
   RealSenseCamera& device_;
   std::optional<srf_engine::Parameter<bool>> color_on_, depth_on_, pointcloud_on_;
+  std::optional<srf_engine::Parameter<double>> depth_period_param_;
   std::string color_topic_;
   std::string depth_topic_;
   std::string color_frame_;

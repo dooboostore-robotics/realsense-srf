@@ -54,7 +54,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 | `body_filter` (false), `body_box` ([]) | `base_frame` 의 `[x_min, x_max, |y|]` 안에 있는 점을 지움 |
 | `fill_holes` (true), `fill_max_gap_px` (4), `fill_max_depth_diff_m` (0.03) | 양 끝의 차이가 3 cm 이내인 최대 4 px 의 빈 구간을 메움 — 한 물체의 조각은 잇고, 물체와 바닥 사이 틈은 남김 |
 | `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | 카메라 모델 (주점은 이미지 중앙. D435, 640×360 기준) |
-| topic 과 frame | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` |
+| topic 과 frame | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` (읽기 전용) |
 
 모든 단계가 node parameter 라서 실행 중에 바꿀 수 있습니다 (parameter service, `srf param set`, 또는 RealSense 뷰어 패널). node 는 `"RealSense depth processing"` diagnostics 상태도 publish 합니다. topic 과 TF 만 읽으므로 실제 카메라, 시뮬레이터 대역, 재생한 bag 어디서나 똑같이 동작합니다. 그 뒤에 있는 함수들 (`process_depth`, `fit_floor`, `fill_depth_gaps`) 은 순수 함수라 node 없이도 쓸 수 있습니다.
 
@@ -185,9 +185,9 @@ context.sensors().start();
 
 | Parameter | 기본값 |
 |---|---|
-| `color_topic` / `depth_topic` | `camera/color/image_raw` / `camera/depth/image_rect_raw` |
-| `color_frame` / `depth_frame` | `camera_color_optical_frame` / `camera_depth_optical_frame` |
-| `diagnostics_topic` | `diagnostics` |
+| `color_topic` / `depth_topic` | `camera/color/image_raw` / `camera/depth/image_rect_raw` (읽기 전용) |
+| `color_frame` / `depth_frame` | `camera_color_optical_frame` / `camera_depth_optical_frame` (읽기 전용) |
+| `diagnostics_topic` | `diagnostics` (읽기 전용) |
 | `period` | `1/30` s — 새 프레임을 가져오는 간격 |
 | `depth_period` | `0.2` s — depth publish 간격 |
 

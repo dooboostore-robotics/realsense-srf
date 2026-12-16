@@ -28,7 +28,8 @@ namespace realsense_srf {
 // Consumers measure 3D from the processed depth and the TF of its frame_id, so every consumer sees one frame the same way.
 // Works the same on the real camera, the simulator's stand-in and a played-back bag (it only reads topics).
 //
-// Parameters (defaults) — every step can be switched at runtime through the parameter services:
+// Parameters (defaults) — every step can be switched at runtime through the parameter services; the topics and frames
+// (color_topic … depth_frame) are read-only:
 //   color_topic "camera/color/image_raw", depth_topic "camera/depth/image_rect_raw",
 //   output_topic "camera/depth/image_rect_raw/process", output_frame "camera_color_optical_frame_fitted",
 //   base_frame "base_link", color_frame "camera_color_optical_frame", depth_frame "camera_depth_optical_frame",

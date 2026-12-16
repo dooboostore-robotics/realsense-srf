@@ -20,13 +20,15 @@ DepthProcessorNode::DepthProcessorNode(srf_engine::Context& context, std::string
     : Node(context, std::move(name), std::move(parameters)) {
   const auto positive = [](const double& v) { return v > 0.0; };
   const auto fov = [](const double& v) { return v > 1.0 && v < 179.0; };
-  color_topic_ = declare_parameter<std::string>("color_topic", "camera/color/image_raw");
-  depth_topic_ = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw");
-  output_topic_ = declare_parameter<std::string>("output_topic", "camera/depth/image_rect_raw/process");
-  output_frame_ = declare_parameter<std::string>("output_frame", "camera_color_optical_frame_fitted");
-  base_frame_ = declare_parameter<std::string>("base_frame", "base_link");
-  color_frame_ = declare_parameter<std::string>("color_frame", "camera_color_optical_frame");
-  depth_frame_ = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame");
+  // 토픽 · 프레임은 켤 때 구독/발행에 박혀 읽기 전용 (ROS 2 read_only), 나머지는 실행 중에 바꾼다
+  const srf_engine::msgs::rcl_interfaces::ParameterDescriptor read_only{.read_only = true};
+  color_topic_ = declare_parameter<std::string>("color_topic", "camera/color/image_raw", read_only);
+  depth_topic_ = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw", read_only);
+  output_topic_ = declare_parameter<std::string>("output_topic", "camera/depth/image_rect_raw/process", read_only);
+  output_frame_ = declare_parameter<std::string>("output_frame", "camera_color_optical_frame_fitted", read_only);
+  base_frame_ = declare_parameter<std::string>("base_frame", "base_link", read_only);
+  color_frame_ = declare_parameter<std::string>("color_frame", "camera_color_optical_frame", read_only);
+  depth_frame_ = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame", read_only);
   color_hfov_ = declare_parameter<double>("color_hfov_deg", 70.36, fov);
   depth_hfov_ = declare_parameter<double>("depth_hfov_deg", 89.90, fov);
   depth_vfov_ = declare_parameter<double>("depth_vfov_deg", 58.63, fov);
@@ -41,7 +43,10 @@ DepthProcessorNode::DepthProcessorNode(srf_engine::Context& context, std::string
   fill_on_ = declare_parameter<bool>("fill_holes", true);
   fill_gap_ = declare_parameter<std::int64_t>("fill_max_gap_px", 4, [](const std::int64_t& v) { return v >= 0 && v <= 64; });
   fill_diff_m_ = declare_parameter<double>("fill_max_depth_diff_m", 0.03, [](const double& v) { return v > 0.0 && v < 1.0; });
-  const double diagnostics_period = declare_parameter<double>("diagnostics_period", 1.0, positive);
+  const double diagnostics_period = declare_parameter<double>("diagnostics_period", 1.0, positive, [this](const double& period) {
+    diagnostics_timer_.cancel();  // 서비스로 바꾸면 그 주기로 다시
+    diagnostics_timer_ = create_timer(period, [this] { publish_diagnostics(); });
+  });
   data_timeout_ = declare_parameter<double>("data_timeout", 2.0, positive);
 
   tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);

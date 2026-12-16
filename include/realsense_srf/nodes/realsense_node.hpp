@@ -32,7 +32,8 @@ class RealSenseSensor;
 // <color_frame> ← <depth_frame> (the robot's URDF) and the lens fields of view below. set_mask_provider() tells it
 // where the color image shows the robot itself (a gripper too close for depth), so points hidden behind it are dropped.
 //
-// Parameters (defaults):
+// Parameters (defaults; the topics except pointcloud_topic and the frames are read-only, the rest can be changed at runtime
+// through the parameter services):
 //   color_topic "camera/color/image_raw", depth_topic "camera/depth/image_rect_raw",
 //   color_frame "camera_color_optical_frame", depth_frame "camera_depth_optical_frame",
 //   diagnostics_topic "diagnostics", period 1/30 s (how often new frames are picked up),

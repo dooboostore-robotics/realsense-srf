@@ -54,7 +54,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 | `body_filter` (false), `body_box` ([]) | drop points inside `[x_min, x_max, |y|]` of `base_frame` |
 | `fill_holes` (true), `fill_max_gap_px` (4), `fill_max_depth_diff_m` (0.03) | fill empty runs up to 4 px when both ends are within 3 cm — joins one object's fragments, keeps object-to-floor gaps |
 | `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | camera model (principal point at the image center; D435 at 640×360) |
-| topics and frames | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` |
+| topics and frames | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` (read-only) |
 
 Every step is a node parameter, so it can be switched while running (parameter services, `srf param set`, or the RealSense viewer panel). The node also publishes a `"RealSense depth processing"` diagnostics status. It only reads topics and TF, so it runs the same on the real camera, a simulator stand-in and a played-back bag. The functions behind it (`process_depth`, `fit_floor`, `fill_depth_gaps`) are pure and can be used without the node.
 
@@ -185,9 +185,9 @@ That's it: the node publishes the topics above. Override names and rates with sr
 
 | Parameter | Default |
 |---|---|
-| `color_topic` / `depth_topic` | `camera/color/image_raw` / `camera/depth/image_rect_raw` |
-| `color_frame` / `depth_frame` | `camera_color_optical_frame` / `camera_depth_optical_frame` |
-| `diagnostics_topic` | `diagnostics` |
+| `color_topic` / `depth_topic` | `camera/color/image_raw` / `camera/depth/image_rect_raw` (read-only) |
+| `color_frame` / `depth_frame` | `camera_color_optical_frame` / `camera_depth_optical_frame` (read-only) |
+| `diagnostics_topic` | `diagnostics` (read-only) |
 | `period` | `1/30` s — how often new frames are picked up |
 | `depth_period` | `0.2` s — depth publish interval |
 

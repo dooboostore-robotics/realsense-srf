@@ -1,6 +1,7 @@
 // DepthProcessorNode: raw depth + color + TF in → processed depth, its pose JSON and the corrected camera TF out
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <thread>
@@ -70,4 +71,33 @@ SRF_TEST(depth_processor_node_publishes_processed_depth) {
   }
   CHECK_EQ(0.0, filled.load());
   context.shutdown();
+}
+
+SRF_TEST(depth_processor_node_diagnostics_period_live_topics_read_only) {  // ROS 2: the timer follows, topics are read-only
+  namespace rcl = srf_engine::msgs::rcl_interfaces;
+  srf_engine::Context context;
+  realsense_srf::DepthProcessorNode node(context);
+  srf_engine::Node client(context, "depth_param_client");
+  rcl::SetParametersRequest request;
+  rcl::Parameter p;
+  p.name = "diagnostics_period";
+  p.value.type = static_cast<std::uint8_t>(rcl::ParameterType::Double);
+  p.value.double_value = 0.25;
+  request.parameters.push_back(p);
+  p = {};
+  p.name = "output_topic";
+  p.value.type = static_cast<std::uint8_t>(rcl::ParameterType::String);
+  p.value.string_value = "other";
+  request.parameters.push_back(p);
+  const auto response = client.call_service<rcl::SetParametersRequest, rcl::SetParametersResponse>("depth_processor/set_parameters", request);
+  CHECK_EQ(2U, response.results.size());
+  if (response.results.size() == 2) {
+    CHECK(response.results[0].successful);
+    CHECK(!response.results[1].successful);
+  }
+  CHECK_EQ(std::string("camera/depth/image_rect_raw/process"), node.output_topic());
+  bool found = false;
+  for (const auto& timer : context.timers().stats())
+    if (std::abs(timer.period - 0.25) < 1e-9) found = true;
+  CHECK(found);
 }

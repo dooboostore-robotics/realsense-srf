@@ -39,6 +39,10 @@ void RealSenseSensor::set_switches(srf_engine::Parameter<bool> color, srf_engine
   pointcloud_on_ = std::move(pointcloud);
 }
 
+void RealSenseSensor::set_depth_period(srf_engine::Parameter<double> depth_period) {
+  depth_period_param_ = std::move(depth_period);
+}
+
 bool RealSenseSensor::read(double time, double period) {
   (void)period;
   const double stamp = now();
@@ -60,7 +64,8 @@ bool RealSenseSensor::read(double time, double period) {
   }
 
   // Polling is faster than the stream (takes only new frames). A threshold equal to the period lets poll jitter skip frames (15 Hz became 9 Hz) → 3/4 period
-  if (depth_on && time - last_depth_ >= 0.75 * depth_period_) {
+  const double depth_period = depth_period_param_ ? depth_period_param_->value() : depth_period_;
+  if (depth_on && time - last_depth_ >= 0.75 * depth_period) {
     if (auto frame = device_.take_depth()) {
       srf_engine::msgs::Image message;
       message.header = srf_engine::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, depth_frame_};  // capture time
