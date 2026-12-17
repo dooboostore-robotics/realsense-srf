@@ -105,6 +105,16 @@ export function initCamera(host, topics) {
 
   const visible = () => view.panel.classList.contains('active');
   const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
+  // unsubscribed at the gateway (a browser's Topics panel remembers "off" and turns it off for every client) — say so instead of a silent blank pane
+  const statText = (frames, ...names) => (names.every((name) => host.topicInfo?.(name)?.subscribed === false) ? 'off — click to turn on' : fpsText(frames));
+  // a stat that says off turns its topics back on when clicked (and the browser forgets it had them off)
+  const turnOn = (stat, ...names) => {
+    stat.style.cursor = 'pointer';
+    stat.addEventListener('click', () => { for (const name of names) if (host.topicInfo?.(name)?.subscribed === false) host.subscribeTopic?.(name).catch(() => {}); });
+  };
+  turnOn(colorStat, topics.color);
+  turnOn(depthStat, topics.depth, topics.process);
+  turnOn(pointsStat, topics.points);
   const setLink = (text, level = '') => {
     linkStat.textContent = text;
     linkStat.className = `stat ${level}`;
@@ -315,10 +325,10 @@ export function initCamera(host, topics) {
   });
 
   setInterval(() => {
-    colorStat.innerHTML = `color <b>${fpsText(colorFrames)}</b>`;
-    depthStat.innerHTML = `depth <b>${fpsText(depthFrames)}</b>`;
+    colorStat.innerHTML = `color <b>${statText(colorFrames, topics.color)}</b>`;
+    depthStat.innerHTML = `depth <b>${statText(depthFrames, topics.depth, topics.process)}</b>`;
     points.pane.style.display = pointsOn() ? '' : 'none';  // turning pointcloud off closes the pane
-    pointsStat.innerHTML = pointsOn() ? `points <b>${fpsText(cloud.frames)}</b>` : '';
+    pointsStat.innerHTML = pointsOn() || host.topicInfo?.(topics.points)?.subscribed === false ? `points <b>${statText(cloud.frames, topics.points)}</b>` : '';
     colorFrames = 0, depthFrames = 0, cloud.frames = 0;
     const now = performance.now();
     if (!lastColor && !lastDepth) setLink('no camera messages', 'warn');
