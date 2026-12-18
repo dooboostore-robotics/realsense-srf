@@ -53,7 +53,8 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   host_ = &host;
   host.model().node().subscribe<srf_engine::msgs::DiagnosticArray>(
       "diagnostics",
-      [state = state_, name = status_name_](const srf_engine::msgs::DiagnosticArray& array) {
+      [state = state_, name = status_name_, model = &host.model()](const srf_engine::msgs::DiagnosticArray& array) {
+        if (!model->from_focus()) return;  // 로봇 여럿: 창 아래 "보는 로봇" 의 보드 · 장치만
         for (const auto& status : array.status) {
           if (status.name != name) continue;
           std::lock_guard<std::mutex> lock(state->mutex);

@@ -110,7 +110,12 @@ export function initCamera(host, topics) {
   particles.checked = true;
   particleLabel.title = 'Draw every other depth pixel (2x2) — easier to read holes';
   particleLabel.append(particles, document.createTextNode(' particles'));
-  toolbar.append(element('div', 'title', topics.title), colorStat, depthStat, pointsStat, linkStat, particleLabel);
+  const titleNode = element('div', 'title', topics.title);
+  toolbar.append(titleNode, colorStat, depthStat, pointsStat, linkStat, particleLabel);
+  // 로봇 여럿: 보는 로봇의 카메라를 보인다 (화면 안 로봇 상자에서 고른다) — 제목에 그 로봇 이름
+  const showRobot = () => { const focus = host.focusRobot?.(); titleNode.textContent = focus ? `${topics.title} · ${host.robotLabel(focus)}` : topics.title; };
+  window.addEventListener('robot-focus', showRobot);
+  showRobot();
   const grid = element('div', 'rs-camera-grid');
   root.append(toolbar, grid);
   view.panel.append(root);
