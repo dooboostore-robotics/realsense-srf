@@ -10,8 +10,12 @@ std::vector<std::uint16_t> align_depth_to_color(const std::vector<std::uint16_t>
   std::vector<std::uint16_t> out(static_cast<std::size_t>(color.width) * static_cast<std::size_t>(color.height), 0);
   const auto& r = color_from_depth.r;
   const auto& t = color_from_depth.t;
-  const auto project = [&](double u, double v, double z, double& px, double& py) {
-    const double x = (u - depth.cx) / depth.fx * z, y = (v - depth.cy) / depth.fy * z;
+  // 픽셀 모서리 (k - 0.5) 의 방향은 열 · 행마다 같다: 픽셀마다 나누지 않게 미리 (값은 그 자리에서 나눈 것과 같다)
+  std::vector<double> xn(static_cast<std::size_t>(depth.width) + 1), yn(static_cast<std::size_t>(depth.height) + 1);
+  for (int k = 0; k <= depth.width; ++k) xn[static_cast<std::size_t>(k)] = (k - 0.5 - depth.cx) / depth.fx;
+  for (int k = 0; k <= depth.height; ++k) yn[static_cast<std::size_t>(k)] = (k - 0.5 - depth.cy) / depth.fy;
+  const auto project = [&](double xn_, double yn_, double z, double& px, double& py) {
+    const double x = xn_ * z, y = yn_ * z;
     const double cz = r[6] * x + r[7] * y + r[8] * z + t[2];
     if (cz <= 1e-6) return false;
     px = color.fx * (r[0] * x + r[1] * y + r[2] * z + t[0]) / cz + color.cx;
@@ -23,7 +27,9 @@ std::vector<std::uint16_t> align_depth_to_color(const std::vector<std::uint16_t>
       const std::uint16_t mm = depth_mm[static_cast<std::size_t>(v) * static_cast<std::size_t>(depth.width) + static_cast<std::size_t>(u)];
       if (mm == 0) continue;
       double ax = 0, ay = 0, bx = 0, by = 0;
-      if (!project(u - 0.5, v - 0.5, mm / 1000.0, ax, ay) || !project(u + 0.5, v + 0.5, mm / 1000.0, bx, by)) continue;
+      const double z = mm / 1000.0;
+      if (!project(xn[static_cast<std::size_t>(u)], yn[static_cast<std::size_t>(v)], z, ax, ay) ||
+          !project(xn[static_cast<std::size_t>(u) + 1], yn[static_cast<std::size_t>(v) + 1], z, bx, by)) continue;
       const int x0 = std::max(0, static_cast<int>(std::floor(std::min(ax, bx) + 0.5)));
       const int y0 = std::max(0, static_cast<int>(std::floor(std::min(ay, by) + 0.5)));
       const int x1 = std::min(color.width - 1, static_cast<int>(std::floor(std::max(ax, bx) + 0.5)));

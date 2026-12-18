@@ -219,8 +219,8 @@ void RealSenseDevice::start() {
     impl_->worker = std::thread([this] {
       try {
         while (impl_->running.load()) {
-          const rs2::frameset frames = impl_->pipeline.wait_for_frames(1000);
-          if (!frames) {
+          rs2::frameset frames;  // wait_for_frames 는 늦으면 던진다: USB 가 1 초 끊겼다고 카메라 스레드가 영영 끝나면 안 된다
+          if (!impl_->pipeline.try_wait_for_frames(&frames, 1000)) {
             continue;
           }
           const double arrived = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();

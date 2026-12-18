@@ -93,3 +93,29 @@ SRF_TEST(process_depth_runs_every_step) {
   CHECK(body && std::all_of(body->mm.begin(), body->mm.end(), [](std::uint16_t v) { return v == 0; }));
   CHECK(!process_depth(DepthInput{}, o).has_value());  // unusable input
 }
+
+SRF_TEST(mask_image_fills_rows_as_the_per_pixel_test_does) {
+  // star (concave, edges crossing rows many times), a triangle past the image edge, a degenerate polygon
+  const std::vector<Polygon> mask = {{{100, 100}, {500, 300}, {900, 80}, {700, 500}, {950, 900}, {500, 650}, {120, 950}, {300, 500}},
+                                     {{-200, 400}, {150, 420}, {-50, 990}},
+                                     {{10, 10}, {20, 20}}};
+  const int w = 97, h = 53;
+  const auto got = mask_image(w, h, mask);
+  std::size_t wrong = 0, set = 0;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const double u = (x + 0.5) / w * 1000.0, v = (y + 0.5) / h * 1000.0;
+      bool any = false;
+      for (const auto& poly : mask) {
+        if (poly.size() < 3) continue;
+        bool in = false;
+        for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
+          if ((poly[i][1] > v) != (poly[j][1] > v) && u < (poly[j][0] - poly[i][0]) * (v - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) in = !in;
+        any = any || in;
+      }
+      wrong += (got[static_cast<std::size_t>(y * w + x)] != 0) != any;
+      set += any;
+    }
+  CHECK(wrong == 0);
+  CHECK(set > 500 && set < static_cast<std::size_t>(w * h));
+}

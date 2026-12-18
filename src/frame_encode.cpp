@@ -48,14 +48,14 @@ std::vector<std::uint8_t> encode_jpeg_rgb(const std::uint8_t* bytes, int width, 
   error.pub.error_exit = jpeg_error_exit;
   unsigned char* output = buffer.data;
   unsigned long output_size = buffer.capacity;
-  bool created = false;
   if (setjmp(error.jump) != 0) {
-    if (created) jpeg_destroy_compress(&compressor);
+    // 늘 놓는다: setjmp 뒤에 바꾼 지역 변수 (created 플래그) 는 longjmp 로 돌아오면 값이 보장되지 않아 해제가 건너뛰어졌다.
+    // 0 으로 채운 구조체에는 destroy 가 아무 일도 안 한다 (mem == NULL)
+    jpeg_destroy_compress(&compressor);
     if (output != buffer.data) std::free(output);
     return {};
   }
   jpeg_create_compress(&compressor);
-  created = true;
   jpeg_mem_dest(&compressor, &output, &output_size);
   compressor.image_width = static_cast<JDIMENSION>(width);
   compressor.image_height = static_cast<JDIMENSION>(height);
@@ -87,13 +87,11 @@ std::vector<std::uint8_t> decode_jpeg_rgb(const std::uint8_t* jpeg, std::size_t 
   decompressor.err = jpeg_std_error(&error.pub);
   error.pub.error_exit = jpeg_error_exit;
   std::vector<std::uint8_t> rgb;
-  bool created = false;
   if (setjmp(error.jump) != 0) {
-    if (created) jpeg_destroy_decompress(&decompressor);
+    jpeg_destroy_decompress(&decompressor);  // 늘 놓는다 (위 encode 와 같은 까닭): 깨진 JPEG 마다 새고 있었다
     return {};
   }
   jpeg_create_decompress(&decompressor);
-  created = true;
   jpeg_mem_src(&decompressor, jpeg, static_cast<unsigned long>(size));
   jpeg_read_header(&decompressor, TRUE);
   decompressor.out_color_space = JCS_RGB;

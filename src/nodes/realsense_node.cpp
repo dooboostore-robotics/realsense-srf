@@ -108,6 +108,7 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
 }
 
 RealSenseNode::~RealSenseNode() {
+  shutdown();  // 구독 · 타이머 콜백이 아래에서 지우는 멤버를 더 만지지 못하게 (Node::~Node 는 멤버가 사라진 뒤에야 끊는다)
   context().sensors().remove(name());
   camera_.stop();
   {
@@ -133,6 +134,7 @@ void RealSenseNode::point_cloud_loop() {
       cv_.wait_for(lock, std::chrono::milliseconds(200), [&] { return closing_ || fresh_; });
       if (closing_) return;
       fresh_ = false;
+      if (depth_ && depth_->header.stamp < last - 5.0) last = -1.0;  // the clock went back (simulator reset, bag loop): start over
       if (!depth_ || colors_.empty() || depth_->header.stamp <= last) continue;
       // The color frame captured with this depth frame: nearest stamp. Pairing with "the latest color" mixed frames
       // from different moments while the arm moved — the gripper's color landed on the floor behind it.

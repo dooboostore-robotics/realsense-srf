@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <random>
 
 #include "srf_engine/math.hpp"
@@ -124,19 +125,32 @@ std::optional<srf_engine::msgs::Transform> fit_floor(const std::vector<std::uint
 std::vector<std::uint8_t> mask_image(int width, int height, const std::vector<Polygon>& mask) {
   std::vector<std::uint8_t> out(static_cast<std::size_t>(std::max(width, 0)) * static_cast<std::size_t>(std::max(height, 0)), 0);
   if (mask.empty()) return out;
-  const auto inside = [&](double u, double v) {
+  // Even-odd rule, one row at a time: where the polygon's edges cross the row, then fill between the crossings. (Testing
+  // every pixel against every edge was a fifth of the robot's CPU in a profile: this runs per frame, per image.)
+  const auto u_of = [&](long x) { return (static_cast<double>(x) + 0.5) / width * 1000.0; };
+  const auto first_at = [&](double c) {  // the first pixel whose centre is not left of c
+    long x = std::clamp(static_cast<long>(std::ceil(c * width / 1000.0 - 0.5)), 0L, static_cast<long>(width));
+    while (x > 0 && !(u_of(x - 1) < c)) --x;
+    while (x < width && u_of(x) < c) ++x;
+    return x;
+  };
+  std::vector<double> cross;
+  for (int y = 0; y < height; ++y) {
+    const double v = (y + 0.5) / height * 1000.0;
+    std::uint8_t* row = out.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
     for (const auto& poly : mask) {
       if (poly.size() < 3) continue;
-      bool in = false;
+      cross.clear();
       for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++)
-        if ((poly[i][1] > v) != (poly[j][1] > v) && u < (poly[j][0] - poly[i][0]) * (v - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) in = !in;
-      if (in) return true;
+        if ((poly[i][1] > v) != (poly[j][1] > v)) cross.push_back((poly[j][0] - poly[i][0]) * (v - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]);
+      std::sort(cross.begin(), cross.end());
+      // a pixel is inside when an odd number of crossings lie to its right: the spans ending at the last, third last, ... crossing
+      for (std::size_t end = cross.size(); end >= 1; end = end >= 2 ? end - 2 : 0) {
+        const long from = end >= 2 ? first_at(cross[end - 2]) : 0, to = first_at(cross[end - 1]);
+        if (to > from) std::memset(row + from, 1, static_cast<std::size_t>(to - from));
+      }
     }
-    return false;
-  };
-  for (int y = 0; y < height; ++y)
-    for (int x = 0; x < width; ++x)
-      if (inside((x + 0.5) / width * 1000.0, (y + 0.5) / height * 1000.0)) out[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = 1;
+  }
   return out;
 }
 
@@ -198,14 +212,18 @@ std::optional<ProcessedDepth> process_depth(DepthInput input, const DepthProcess
     }
   // The color lens moves with the depth lens (one module): apply the same correction in the base frame
   out.base_from_color = srf_engine::math::compose(srf_engine::math::compose(fixed_depth, srf_engine::math::inverse(base_from_depth)), input.base_from_color);
-  if (options.body.enabled())  // the robot's own body (whatever the height: base, folded arm)
+  if (options.body.enabled()) {  // the robot's own body (whatever the height: base, folded arm)
+    const CameraExtrinsics base = extrinsics_of(fixed_depth);  // a matrix once, not a quaternion rotation per pixel (230k pixels a frame)
     for (int y = 0; y < dk.height; ++y)
       for (int x = 0; x < dk.width; ++x) {
         auto& v = mm[static_cast<std::size_t>(y) * static_cast<std::size_t>(dk.width) + static_cast<std::size_t>(x)];
         if (v == 0) continue;
-        const auto q = srf_engine::math::apply(fixed_depth, deproject(dk, x, y, v / 1000.0));
-        if (q.x > options.body.x_min && q.x < options.body.x_max && std::abs(q.y) < options.body.y_abs) v = 0;
+        const auto p = deproject(dk, x, y, v / 1000.0);
+        const double qx = base.r[0] * p.x + base.r[1] * p.y + base.r[2] * p.z + base.t[0];
+        const double qy = base.r[3] * p.x + base.r[4] * p.y + base.r[5] * p.z + base.t[1];
+        if (qx > options.body.x_min && qx < options.body.x_max && std::abs(qy) < options.body.y_abs) v = 0;
       }
+  }
   if (options.fill.enabled) out.filled = fill_depth_gaps(mm, dk.width, dk.height, options.fill.max_gap_px, options.fill.max_diff_mm);
   // Align to color (the lenses' relative pose from the two input poses)
   const auto cfd = srf_engine::math::compose(srf_engine::math::inverse(input.base_from_color), base_from_depth);
