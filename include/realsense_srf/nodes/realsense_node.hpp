@@ -39,7 +39,8 @@ class RealSenseSensor;
 //   diagnostics_topic "diagnostics", period 1/30 s (how often new frames are picked up),
 //   depth_period 0.2 s (depth publish interval),
 //   enable_color true, enable_depth true (like ROS realsense2_camera; off = that stream is not published — switch at runtime),
-//   pointcloud false, pointcloud_topic "camera/depth/color/points",
+//   pointcloud false, pointcloud_topic "camera/depth/color/points", pointcloud_period 0 s (at least this long between clouds; 0 = every depth frame),
+//   mask_shadow 0 (fraction of the color width also hidden left of the robot mask — the stereo shadow, see make_point_cloud),
 //   color_hfov_deg 70.36, depth_hfov_deg 89.90, depth_vfov_deg 58.63 (pinhole with the principal point at the image
 //     center; defaults are a D435 at 640x360, the same as DepthProcessorNode)
 class RealSenseNode final : public srf_engine::Node {
@@ -70,6 +71,8 @@ class RealSenseNode final : public srf_engine::Node {
   std::string color_frame_, depth_frame_;
   srf_engine::Parameter<bool> pointcloud_on_, color_on_, depth_on_;
   srf_engine::Parameter<std::string> pointcloud_topic_;
+  srf_engine::Parameter<double> pointcloud_period_;
+  srf_engine::Parameter<double> mask_shadow_;
   srf_engine::Parameter<double> color_hfov_, depth_hfov_, depth_vfov_;
   srf_tf::Buffer tf_buffer_;
   std::unique_ptr<srf_tf::TransformListener> tf_listener_;

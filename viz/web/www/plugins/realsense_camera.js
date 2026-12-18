@@ -80,9 +80,28 @@ export function initCamera(host, topics) {
   const view = host.addView({ id: 'camera', title: 'Camera' });
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
-  const colorStat = element('div', 'stat', 'color -');
-  const depthStat = element('div', 'stat', 'depth -');
-  const pointsStat = element('div', 'stat', '');
+  // 구독 체크 (이 게이트웨이가 로봇에서 받을지): 켜고 끄는 것 (카메라가 내는지) 은 RealSense 패널 (enable_color · enable_depth · pointcloud) 에서
+  const subscribeStat = (label, ...names) => {
+    const stat = document.createElement('label');
+    stat.className = 'stat';
+    stat.title = `subscribe ${names.join(' · ')} (uncheck = unsubscribe at the gateway; the camera keeps publishing)`;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    const text = document.createElement('span');
+    stat.append(box, document.createTextNode(` ${label} `), text);
+    box.addEventListener('change', () => {
+      for (const name of names) (box.checked ? host.subscribeTopic : host.unsubscribeTopic)?.(name).catch(() => {});
+    });
+    // 게이트웨이가 아는 상태로 (체크 중이면 건드리지 않는다)
+    stat.update = (frames) => {
+      if (document.activeElement !== box) box.checked = !names.every((name) => host.topicInfo?.(name)?.subscribed === false);
+      text.innerHTML = box.checked ? `<b>${fpsText(frames)}</b>` : '';
+    };
+    return stat;
+  };
+  const colorStat = subscribeStat('color', topics.color);
+  const depthStat = subscribeStat('depth', topics.depth, topics.process);
+  const pointsStat = subscribeStat('points', topics.points);
   const linkStat = element('div', 'stat', 'waiting');
   const particleLabel = document.createElement('label');
   particleLabel.className = 'stat';
@@ -105,16 +124,6 @@ export function initCamera(host, topics) {
 
   const visible = () => view.panel.classList.contains('active');
   const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
-  // unsubscribed at the gateway (a browser's Topics panel remembers "off" and turns it off for every client) — say so instead of a silent blank pane
-  const statText = (frames, ...names) => (names.every((name) => host.topicInfo?.(name)?.subscribed === false) ? 'off — click to turn on' : fpsText(frames));
-  // a stat that says off turns its topics back on when clicked (and the browser forgets it had them off)
-  const turnOn = (stat, ...names) => {
-    stat.style.cursor = 'pointer';
-    stat.addEventListener('click', () => { for (const name of names) if (host.topicInfo?.(name)?.subscribed === false) host.subscribeTopic?.(name).catch(() => {}); });
-  };
-  turnOn(colorStat, topics.color);
-  turnOn(depthStat, topics.depth, topics.process);
-  turnOn(pointsStat, topics.points);
   const setLink = (text, level = '') => {
     linkStat.textContent = text;
     linkStat.className = `stat ${level}`;
@@ -325,10 +334,10 @@ export function initCamera(host, topics) {
   });
 
   setInterval(() => {
-    colorStat.innerHTML = `color <b>${statText(colorFrames, topics.color)}</b>`;
-    depthStat.innerHTML = `depth <b>${statText(depthFrames, topics.depth, topics.process)}</b>`;
+    colorStat.update(colorFrames);
+    depthStat.update(depthFrames);
     points.pane.style.display = pointsOn() ? '' : 'none';  // turning pointcloud off closes the pane
-    pointsStat.innerHTML = pointsOn() || host.topicInfo?.(topics.points)?.subscribed === false ? `points <b>${statText(cloud.frames, topics.points)}</b>` : '';
+    pointsStat.update(cloud.frames);
     colorFrames = 0, depthFrames = 0, cloud.frames = 0;
     const now = performance.now();
     if (!lastColor && !lastDepth) setLink('no camera messages', 'warn');

@@ -21,6 +21,10 @@ namespace realsense_srf {
 // header is left empty for the caller (stamp, frame_id = the depth optical frame).
 srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>& depth_mm, const CameraIntrinsics& depth,
                                                const std::vector<std::uint8_t>& rgb, const CameraIntrinsics& color,
-                                               const CameraExtrinsics& color_from_depth, const std::vector<Polygon>& color_mask = {});
+                                               const CameraExtrinsics& color_from_depth, const std::vector<Polygon>& color_mask = {},
+                                               double mask_shadow = 0.0);
+// mask_shadow: the mask also hides this fraction of the color width to the left of each masked run — the stereo shadow of a
+//   near occluder (the D435 matches from the left IR camera: the band left of a gripper finger is seen by one camera only and
+//   sometimes gets a wrong, too-near depth instead of 0; width ≈ baseline · fx · (1/z_near − 1/z_far), ~10 % at 0.2 m vs 1 m)
 
 }  // namespace realsense_srf

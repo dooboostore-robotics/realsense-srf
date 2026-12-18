@@ -53,6 +53,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 | `floor_fit` (false), `floor_z` (-0.01) | ±6 cm 안에서 RANSAC 으로 바닥 평면을 찾아 카메라 자세를 보정. 보정량이 5° 나 4 cm 를 넘으면 건너뜀 |
 | `body_filter` (false), `body_box` ([]) | `base_frame` 의 `[x_min, x_max, |y|]` 안에 있는 점을 지움 |
 | `fill_holes` (true), `fill_max_gap_px` (4), `fill_max_depth_diff_m` (0.03) | 양 끝의 차이가 3 cm 이내인 최대 4 px 의 빈 구간을 메움 — 한 물체의 조각은 잇고, 물체와 바닥 사이 틈은 남김 |
+| `diagnostics_period` (1.0), `data_timeout` (2.0) | diagnostics 발행 주기 [s], 처리 결과가 이보다 오래되면 stale |
 | `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | 카메라 모델 (주점은 이미지 중앙. D435, 640×360 기준) |
 | topic 과 frame | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` (읽기 전용) |
 
@@ -190,6 +191,21 @@ context.sensors().start();
 | `diagnostics_topic` | `diagnostics` (읽기 전용) |
 | `period` | `1/30` s — 새 프레임을 가져오는 간격 |
 | `depth_period` | `0.2` s — depth publish 간격 |
+| `enable_color` / `enable_depth` | `true` — 끈 stream 은 가져오지도 발행하지도 않음 (실행 중 변경) |
+| `pointcloud` | `false` — 색 입힌 point cloud 발행 (실행 중 변경) |
+| `pointcloud_topic` | `camera/depth/color/points` |
+| `mask_shadow` | `0.0` — 로봇 가림 영역 왼쪽으로 더 가릴 폭 (컬러 영상 폭 비율). 가까운 그리퍼의 D435 스테레오 그림자가 가끔 너무 가까운 깊이로 잘못 재진다 (실행 중 변경) |
+| `pointcloud_period` | `0.0` s — 구름 사이 최소 간격 (0 = 뎁스 장마다). 한 장의 해상도는 그대로 (실행 중 변경) |
+| `color_hfov_deg` / `depth_hfov_deg` / `depth_vfov_deg` | `70.36` / `89.90` / `58.63` — point cloud 의 카메라 모델 (1 < 값 < 179) |
+
+### Point cloud
+
+`pointcloud` 를 켜면 `RealSenseNode` 가 자기 color · depth topic 을 읽어 `sensor_msgs/PointCloud2` (`x y z rgb`, FLOAT32, `point_step` 16, frame = depth optical, stamp = depth 촬영 시각) 를 냅니다. 동작과 한계:
+
+- 점 수는 발행된 depth image 해상도를 따릅니다. 기본 `depth_decimation = 4` 면 160×120 (최대 19200 점) 입니다. 더 촘촘하게 하려면 `RealSenseDevice::Options::depth_decimation` 을 낮추세요.
+- depth 와 color 는 stamp 가 0.02 s 이내인 쌍만 씁니다. 그 시각의 `color_frame` ← `depth_frame` TF 가 있어야 합니다.
+- color image 밖에 떨어지는 점, color 렌즈에서 더 가까운 것에 가려진 점 (1 cm + 거리의 2 % 여유), `set_mask_provider` 가 준 polygon (color image, 0–1000 좌표) 에 걸리는 점은 버립니다.
+- 입력 stamp 가 5 s 넘게 뒤로 가면 (시뮬레이터 리셋, bag 반복) 처음부터 다시 처리합니다.
 
 ### `RealSenseDevice::Options`
 
@@ -225,6 +241,8 @@ context.sensors().start();
 
 `DepthProcessorNode` 가 돌고 있으면, 웹 패널은 각 단계를 켜고 끄는 토글 (node 의 parameter, `params/set` 를 통해) 과 이번 프레임의 바닥 보정량, 메운 픽셀 수 (`<output_topic>/pose`, 플러그인이 전달함) 도 보여 줍니다.
 
+web plugin 은 **Camera** 탭도 더합니다: color, depth (`DepthProcessorNode` 가 있으면 처리된 것), 색 입힌 point cloud (회전 · 이동 · 확대) 와 fps. 브라우저가 꺼 둔 topic 은 "off — click to turn on" 으로 표시되고, 누르면 다시 구독합니다.
+
 | 뷰어 | 라이브러리 (`viz/`) | 뷰어 main 에서 등록 | Plugin id |
 |---|---|---|---|
 | Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
@@ -249,11 +267,12 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 ## 디렉터리 구조
 
 ```
-include/realsense_srf/  realsense_node.hpp  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
-                        depth_processing.hpp  depth_processor_node.hpp
-src/                    realsense_node.cpp  realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp  depth_processing.cpp  depth_processor_node.cpp
-tests/                  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp
-viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js) — see "Viewer plugins"
+include/realsense_srf/  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
+                        depth_processing.hpp  point_cloud.hpp  nodes/realsense_node.hpp  nodes/depth_processor_node.hpp
+src/                    realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
+                        nodes/realsense_node.cpp  nodes/depth_processor_node.cpp
+tests/                  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
+viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js, realsense_camera.js) — see "Viewer plugins"
 ```
 
 ## 라이선스

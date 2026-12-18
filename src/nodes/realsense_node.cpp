@@ -70,6 +70,8 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
   depth_on_ = declare_parameter<bool>("enable_depth", true);
   pointcloud_on_ = declare_parameter<bool>("pointcloud", false);
   pointcloud_topic_ = declare_parameter<std::string>("pointcloud_topic", "camera/depth/color/points");
+  pointcloud_period_ = declare_parameter<double>("pointcloud_period", 0.0, [](double value) { return value >= 0.0; });
+  mask_shadow_ = declare_parameter<double>("mask_shadow", 0.0, [](double value) { return value >= 0.0 && value <= 0.5; });
   color_hfov_ = declare_parameter<double>("color_hfov_deg", 70.36, fov);
   depth_hfov_ = declare_parameter<double>("depth_hfov_deg", 89.90, fov);
   depth_vfov_ = declare_parameter<double>("depth_vfov_deg", 58.63, fov);
@@ -136,6 +138,7 @@ void RealSenseNode::point_cloud_loop() {
       fresh_ = false;
       if (depth_ && depth_->header.stamp < last - 5.0) last = -1.0;  // the clock went back (simulator reset, bag loop): start over
       if (!depth_ || colors_.empty() || depth_->header.stamp <= last) continue;
+      if (depth_->header.stamp < last + pointcloud_period_.value()) continue;  // 구름은 덜 자주 (한 장 해상도는 그대로) — 와이파이로 보낼 양을 줄인다
       // The color frame captured with this depth frame: nearest stamp. Pairing with "the latest color" mixed frames
       // from different moments while the arm moved — the gripper's color landed on the floor behind it.
       const double stamp = depth_->header.stamp;
@@ -175,7 +178,8 @@ void RealSenseNode::point_cloud_loop() {
     }
     auto cloud = make_point_cloud(depth_mm,
                                   pinhole(static_cast<int>(depth.width), static_cast<int>(depth.height), depth_hfov_.value(), depth_vfov_.value()),
-                                  rgb, pinhole(color_width, color_height, color_hfov_.value(), 0.0), color_from_depth, color_mask);
+                                  rgb, pinhole(color_width, color_height, color_hfov_.value(), 0.0), color_from_depth, color_mask,
+                                  mask_shadow_.value());
     cloud.header = srf_engine::msgs::Header{depth.header.stamp, depth_frame_};
     publish<srf_engine::msgs::PointCloud2>(topic, std::move(cloud), srf_engine::QOS_SENSOR_DATA);
   }

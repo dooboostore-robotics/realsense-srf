@@ -9,7 +9,8 @@ namespace realsense_srf {
 
 srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>& depth_mm, const CameraIntrinsics& depth,
                                                const std::vector<std::uint8_t>& rgb, const CameraIntrinsics& color,
-                                               const CameraExtrinsics& color_from_depth, const std::vector<Polygon>& color_mask) {
+                                               const CameraExtrinsics& color_from_depth, const std::vector<Polygon>& color_mask,
+                                               double mask_shadow) {
   using srf_engine::msgs::PointField;
   srf_engine::msgs::PointCloud2 cloud;
   cloud.height = 1;
@@ -34,7 +35,17 @@ srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>&
   const std::size_t color_pixels = static_cast<std::size_t>(color.width) * static_cast<std::size_t>(color.height);
   std::vector<float> nearest(color_pixels, std::numeric_limits<float>::infinity());
   // The robot's own body in the color image counts as nearer than anything: points behind it are hidden
-  const auto hidden = mask_image(color.width, color.height, color_mask);
+  auto hidden = mask_image(color.width, color.height, color_mask);
+  if (const int shadow = static_cast<int>(std::lround(mask_shadow * color.width)); shadow > 0 && !color_mask.empty()) {
+    for (int v = 0; v < color.height; ++v) {  // right to left: a masked pixel hides the next `shadow` pixels on its left
+      auto* row = hidden.data() + static_cast<std::size_t>(v) * static_cast<std::size_t>(color.width);
+      for (int u = color.width - 1, left = 0; u >= 0; --u) {
+        if (row[u] != 0) left = shadow;
+        else if (left > 0) row[u] = 2, --left;
+      }
+    }
+    for (auto& h : hidden) h = h != 0 ? 1 : 0;
+  }
   for (std::size_t i = 0; i < color_pixels; ++i)
     if (hidden[i] != 0) nearest[i] = 0.0F;
   // A depth pixel (pu, pv) at depth z lands in the color image at (nx / qz + cx, ny / qz + cy), where nx, ny and qz are

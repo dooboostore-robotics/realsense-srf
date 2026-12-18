@@ -53,6 +53,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 | `floor_fit` (false), `floor_z` (-0.01) | RANSAC floor plane within ±6 cm → correct the camera pose; skipped when the correction would exceed 5° or 4 cm |
 | `body_filter` (false), `body_box` ([]) | drop points inside `[x_min, x_max, |y|]` of `base_frame` |
 | `fill_holes` (true), `fill_max_gap_px` (4), `fill_max_depth_diff_m` (0.03) | fill empty runs up to 4 px when both ends are within 3 cm — joins one object's fragments, keeps object-to-floor gaps |
+| `diagnostics_period` (1.0), `data_timeout` (2.0) | diagnostics interval [s]; a processed frame older than this is "stale" |
 | `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | camera model (principal point at the image center; D435 at 640×360) |
 | topics and frames | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` (read-only) |
 
@@ -190,6 +191,21 @@ That's it: the node publishes the topics above. Override names and rates with sr
 | `diagnostics_topic` | `diagnostics` (read-only) |
 | `period` | `1/30` s — how often new frames are picked up |
 | `depth_period` | `0.2` s — depth publish interval |
+| `enable_color` / `enable_depth` | `true` — a stream that is off is neither taken nor published (changeable) |
+| `pointcloud` | `false` — publish the colored point cloud (changeable) |
+| `pointcloud_topic` | `camera/depth/color/points` |
+| `mask_shadow` | `0.0` — fraction of the color width also hidden left of the robot mask: the D435 stereo shadow of a near gripper, which sometimes gets a wrong too-near depth (changeable) |
+| `pointcloud_period` | `0.0` s — at least this long between clouds (0 = every depth frame); each cloud keeps the full depth resolution (changeable) |
+| `color_hfov_deg` / `depth_hfov_deg` / `depth_vfov_deg` | `70.36` / `89.90` / `58.63` — camera model of the point cloud (1 < value < 179) |
+
+### Point cloud
+
+With `pointcloud` on, `RealSenseNode` reads its own color and depth topics and publishes a `sensor_msgs/PointCloud2` (`x y z rgb`, FLOAT32, `point_step` 16, frame = depth optical, stamp = depth capture time). Behaviour and limits:
+
+- The point count follows the published depth image: with the default `depth_decimation = 4` that is 160×120 (at most 19200 points). Lower `RealSenseDevice::Options::depth_decimation` for a denser cloud.
+- Only depth/color pairs whose stamps differ by at most 0.02 s are used, and the `color_frame` ← `depth_frame` TF must exist at that time.
+- Dropped: points falling outside the color image, points the color lens sees behind something nearer (tolerance 1 cm + 2 % of the distance), and points under the polygons of `set_mask_provider` (color image, 0–1000 coordinates).
+- When input stamps jump back by more than 5 s (simulator reset, looping bag) processing starts over.
 
 ### `RealSenseDevice::Options`
 
@@ -225,6 +241,8 @@ Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-vi
 
 When a `DepthProcessorNode` runs, the web panel also shows its steps with an on/off toggle each (through the node's parameters, `params/set`) and this frame's floor correction and filled pixels (`<output_topic>/pose`, which the plugin forwards).
 
+The web plugin also adds a **Camera** tab: color, depth (the processed one when a `DepthProcessorNode` runs) and the colored point cloud (orbit, pan, zoom) with fps. A topic the browser has turned off shows "off — click to turn on"; clicking subscribes again.
+
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
 | Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
@@ -249,11 +267,12 @@ Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseIm
 ## Layout
 
 ```
-include/realsense_srf/  realsense_node.hpp  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
-                        depth_processing.hpp  depth_processor_node.hpp
-src/                    realsense_node.cpp  realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp  depth_processing.cpp  depth_processor_node.cpp
-tests/                  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp
-viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js) — see "Viewer plugins"
+include/realsense_srf/  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
+                        depth_processing.hpp  point_cloud.hpp  nodes/realsense_node.hpp  nodes/depth_processor_node.hpp
+src/                    realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
+                        nodes/realsense_node.cpp  nodes/depth_processor_node.cpp
+tests/                  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
+viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js, realsense_camera.js) — see "Viewer plugins"
 ```
 
 ## License

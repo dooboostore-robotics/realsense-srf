@@ -78,3 +78,13 @@ SRF_TEST(point_cloud_drops_points_behind_the_color_mask) {
   CHECK_EQ(4u, realsense_srf::make_point_cloud(mm, k, rgb, k, {}).width);
   CHECK_EQ(2u, realsense_srf::make_point_cloud(mm, k, rgb, k, {}, gripper).width);
 }
+
+SRF_TEST(point_cloud_mask_shadow_hides_the_band_left_of_the_mask) {
+  // The gripper is the rightmost quarter: the stereo shadow (a quarter of the width) left of it goes too, the rest stays
+  realsense_srf::CameraIntrinsics k{4, 1, 2.0, 2.0, 2.0, 0.5};
+  std::vector<std::uint16_t> mm = {1000, 1000, 1000, 1000};
+  std::vector<std::uint8_t> rgb(4 * 3, 90);
+  const std::vector<realsense_srf::Polygon> gripper = {{{750, 0}, {1000, 0}, {1000, 1000}, {750, 1000}}};
+  CHECK_EQ(3u, realsense_srf::make_point_cloud(mm, k, rgb, k, {}, gripper).width);
+  CHECK_EQ(2u, realsense_srf::make_point_cloud(mm, k, rgb, k, {}, gripper, 0.25).width);
+}
