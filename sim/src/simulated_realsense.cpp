@@ -1,0 +1,222 @@
+#include "realsense_srf/sim/simulated_realsense.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
+
+#include "realsense_srf/frame_encode.hpp"
+#include "srf_simulator/render/gpu_renderer.hpp"
+
+namespace realsense_srf::sim {
+
+namespace srender = srf_simulator::render;
+using Clock = std::chrono::steady_clock;
+
+SimulatedRealSense::SimulatedRealSense(SimulatedRealSenseOptions options)
+    : srf_simulator::SimPlugin({"realsense_srf." + options.model.product, "RealSense " + options.model.product + " (sim)", "1.0", {"CameraMount"}}),
+      options_(std::move(options)),
+      robot_mesh_(options_.urdf_text.empty() ? std::make_unique<srender::RobotMesh>(options_.urdf_path)
+                                             : std::make_unique<srender::RobotMesh>(options_.urdf_text, options_.urdf_dir)),
+      rng_(options_.seed) {
+  options_.width = std::max<std::uint32_t>(32, options_.width);
+  options_.height = std::max<std::uint32_t>(24, options_.height);
+  for (const auto& link : options_.hidden_links) robot_mesh_->hide_link(link);
+}
+
+SimulatedRealSense::~SimulatedRealSense() {
+  stop();
+  detach();
+}
+
+void SimulatedRealSense::initialize(srf_simulator::SimHost& host, srf_simulator::RobotSlot& robot) {
+  robot_ = &robot;
+  auto* mount = robot.mount<srf_simulator::mounts::CameraMount>();
+  if (mount == nullptr) {
+    std::fprintf(stderr, "[realsense_srf::sim] the robot has no CameraMount — the camera stays dark\n");
+    return;
+  }
+  attach(*mount, host.world_as<srender::SceneSource>(), &host.world());
+}
+
+void SimulatedRealSense::shutdown() {
+  stop();
+  detach();
+}
+
+void SimulatedRealSense::attach(srf_simulator::mounts::CameraMount& camera, const srender::SceneSource* scene, const srf_simulator::World* world) {
+  camera_mount_ = &camera;
+  scene_ = scene;
+  world_ = world;
+  camera.set_camera_callback([this](double time) { render(time); });
+}
+
+void SimulatedRealSense::detach() {
+  if (camera_mount_ != nullptr) camera_mount_->set_camera_callback({});
+  camera_mount_ = nullptr;
+}
+
+void SimulatedRealSense::start() {
+  if (running_.exchange(true)) return;
+  if (!worker_.joinable()) worker_ = std::thread([this] { worker_loop(); });
+}
+
+void SimulatedRealSense::stop() {
+  running_.store(false);
+  {
+    std::lock_guard<std::mutex> lock(job_mutex_);
+    worker_stop_ = true;
+    job_.reset();
+  }
+  job_cv_.notify_all();
+  if (worker_.joinable()) worker_.join();
+  worker_stop_ = false;
+}
+
+void SimulatedRealSense::render(double time) {
+  if (!running_.load() || camera_mount_ == nullptr) return;
+  instances_.clear();
+  if (scene_ != nullptr) {
+    scene_->add_render_instances(instances_);
+  } else if (world_ != nullptr) {  // plain world: srf-simulator basic scene (walls, a floor, each object from its reported visuals; robots are drawn from the URDF below)
+    srender::add_basic_world_instances(*world_, instances_);
+  }
+  const auto base = camera_mount_->base_pose();
+  const auto joints = camera_mount_->joint_positions();
+  const srender::Pose lift = srender::Pose::translation(0.0, 0.0, camera_mount_->base_height());  // flying robots (drone): base_footprint above the floor
+  const std::size_t robot_begin = instances_.size();
+  robot_mesh_->add_instances(base, joints, instances_);
+  for (std::size_t i = robot_begin; i < instances_.size(); ++i) instances_[i].pose = lift * instances_[i].pose;
+
+  Job job;
+  job.camera.width = static_cast<int>(options_.width);
+  job.camera.height = static_cast<int>(options_.height);
+  set_intrinsics(job.camera, options_.model.color);
+  const srender::Pose color_pose = lift * robot_mesh_->link_pose(options_.color_link, base, joints);
+  job.camera.world_from_optical = color_pose * mount_;
+  job.depth_camera = depth_camera(options_.model, job.camera.world_from_optical * color_pose.inverse() * lift * robot_mesh_->link_pose(options_.depth_link, base, joints));
+  // SRF_SIM_CAMERA_LAG (s): stamp the frame later than it was taken, like a real host that stamps on receipt
+  static const double stamp_lag = std::atof(std::getenv("SRF_SIM_CAMERA_LAG") ? std::getenv("SRF_SIM_CAMERA_LAG") : "0");
+  job.stamp = time + stamp_lag;
+  job.instances = std::move(instances_);
+  job.lighting = options_.lighting;
+  job.options.supersample = 2;
+  job.options.threads = 4;
+  job.options.noise = options_.noisy ? 0.008F : 0.0F;
+  job.options.saturation = options_.saturation;
+  job.options.blur = options_.blur;
+  job.options.seed = ++submit_seq_;
+  {
+    std::lock_guard<std::mutex> lock(job_mutex_);
+    if (worker_stop_) return;
+    job_ = std::move(job);  // when behind, keep only the newest
+  }
+  job_cv_.notify_one();
+}
+
+void SimulatedRealSense::worker_loop() {
+  srender::Frame frame;
+  while (true) {
+    Job job;
+    {
+      std::unique_lock<std::mutex> lock(job_mutex_);
+      job_cv_.wait(lock, [this] { return worker_stop_ || job_.has_value(); });
+      if (worker_stop_ || !job_.has_value()) return;
+      job = std::move(*job_);
+      job_.reset();
+    }
+    const auto t0 = Clock::now();
+    const std::string backend = srender::render_camera(job.camera, job.instances, job.lighting, frame, job.options);
+    RealSenseImage color;
+    color.width = options_.width;
+    color.height = options_.height;
+    color.encoding = "rgb8";
+    color.step = options_.width * 3;
+    color.data = frame.rgb;
+    color.stamp = job.stamp;
+    const auto depth_mm = render_depth(options_.model, job.depth_camera, job.instances, job.lighting, job.options, options_.noisy ? &rng_ : nullptr);
+    RealSenseImage depth;
+    depth.width = static_cast<std::uint32_t>(options_.model.depth_width);
+    depth.height = static_cast<std::uint32_t>(options_.model.depth_height);
+    depth.encoding = "16UC1";
+    depth.step = depth.width * 2;
+    depth.stamp = job.stamp;
+    depth.data.resize(depth_mm.size() * 2);
+    for (std::size_t i = 0; i < depth_mm.size(); ++i) {
+      depth.data[i * 2 + 0] = static_cast<std::uint8_t>(depth_mm[i] & 0xFFu);  // little-endian
+      depth.data[i * 2 + 1] = static_cast<std::uint8_t>((depth_mm[i] >> 8) & 0xFFu);
+    }
+    const auto now = Clock::now();
+    render_ms_ += std::chrono::duration<double, std::milli>(now - t0).count();
+    if (++render_count_ == 150) {
+      std::fprintf(stderr, "[realsense] %s camera render %s: %.1f ms per frame pair\n", options_.model.product.c_str(), backend.c_str(), render_ms_ / render_count_);
+      render_ms_ = 0.0;
+      render_count_ = 0;
+    }
+    std::lock_guard<std::mutex> lock(mutex_);
+    color_ = std::move(color);
+    depth_ = std::move(depth);
+    ++color_seq_;
+    ++depth_seq_;
+    ++frames_;
+    frame_time_ = now;
+  }
+}
+
+std::optional<RealSenseImage> SimulatedRealSense::take_color() {
+  RealSenseImage color;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (color_seq_ == color_taken_ || color_.data.empty()) return std::nullopt;
+    color_taken_ = color_seq_;
+    color = color_;
+  }
+  // JPEG like the real device (raw rgb8 tripled the detector round trip)
+  color.data = encode_jpeg_rgb(color.data.data(), color.width, color.height, color.step, 70);
+  color.encoding = "jpeg";
+  color.step = 0;
+  return color;
+}
+
+std::optional<RealSenseImage> SimulatedRealSense::take_depth() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (depth_seq_ == depth_taken_ || depth_.data.empty()) return std::nullopt;
+  depth_taken_ = depth_seq_;
+  return depth_;
+}
+
+std::optional<RealSenseImage> SimulatedRealSense::snapshot_color() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (color_.data.empty()) return std::nullopt;
+  return color_;
+}
+
+std::optional<RealSenseImage> SimulatedRealSense::snapshot_depth() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (depth_.data.empty()) return std::nullopt;
+  return depth_;
+}
+
+RealSenseStats SimulatedRealSense::stats() const {
+  RealSenseStats result;
+  std::lock_guard<std::mutex> lock(mutex_);
+  result.running = running_.load();
+  result.frames = frames_;
+  result.color_frames = frames_;
+  result.depth_frames = frames_;
+  const double age = frames_ > 0 ? std::chrono::duration<double>(Clock::now() - frame_time_).count() : 1e9;
+  result.color_age = age;
+  result.depth_age = age;
+  result.serial = options_.serial;
+  result.firmware = "sim";
+  result.product = "Simulated " + options_.model.product;
+  return result;
+}
+
+std::string SimulatedRealSense::noise_summary() const {
+  if (!options_.noisy) return "off";
+  char buffer[128];
+  std::snprintf(buffer, sizeof(buffer), "depth sigma=%.1fmm %ux%u@%.0fHz", options_.model.depth_sigma * 1000.0, options_.width, options_.height, options_.rate_hz);
+  return buffer;
+}
+
+}  // namespace realsense_srf::sim

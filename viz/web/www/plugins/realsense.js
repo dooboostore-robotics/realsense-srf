@@ -70,7 +70,7 @@ function drawLivePoints(host, topic, info) {
 
 export function init(host) {
   const pointsTopic = params.get('points') || 'camera/depth/color/points';
-  host.addOverlay({ key: 'camera_points', label: 'Camera points — live (지금 보는 것)', tool: 'Points', color: '#4fc3f7', order: 21, draw2d() {}, draw3d: (ctx, info) => drawLivePoints(host, pointsTopic, info) });
+  host.addOverlay({ key: 'camera_points', topics: ['camera/depth/color/points'], label: 'Camera points — live (지금 보는 것)', tool: 'Points', color: '#4fc3f7', order: 21, draw2d() {}, draw3d: (ctx, info) => drawLivePoints(host, pointsTopic, info) });
   initCamera(host, {
     title: NAME,
     color: params.get('color') || 'camera/color/image_raw',
