@@ -31,6 +31,14 @@ const STYLE = `
 .rs-camera-canvas.orbit { cursor: grab; touch-action: none; }
 .rs-camera-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #667286; font-size: 13px; text-align: center; padding: 12px; }
 .rs-camera-legend { padding: 4px 10px; border-top: 1px solid #263041; color: #7e8ca3; font-size: 11px; flex: none; }
+.rs-camera-apps { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rs-camera-apps label { display: inline-flex; align-items: center; gap: 4px; color: #cdd6e4; cursor: pointer; white-space: nowrap; }
+.rs-camera-apps .none { color: #667286; }
+.rs-camera-sets { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; }
+.rs-camera-set { display: flex; flex-direction: column; min-height: 320px; flex: 1; border-bottom: 1px solid #263041; }
+.rs-camera-set-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px 0; color: #e8eef8; font-size: 12px; font-weight: 600; }
+.rs-camera-set-head .stat { font-weight: 400; color: #8e9bb0; }
+.rs-camera-set .rs-camera-grid { flex: 1; }
 @media (max-width: 900px) { .rs-camera-grid { grid-template-columns: 1fr; } }
 `;
 
@@ -70,6 +78,9 @@ function makePane(parent, name, legendText) {
 }
 
 // topics: { title, color, depth, process, points }
+// App 여럿 (로봇 여럿 · viz): 위 줄의 App 체크박스로 고른 App 마다 카메라 한 벌 (Color · Depth · Point Cloud) 을 따로 그린다 —
+//   한 화면에 여러 App 의 영상이 섞여 번갈아 보이지 않게. 처음에는 카메라를 보내는 첫 App 만 (고른 것은 이 브라우저에 남는다)
+const APPS_KEY = 'srf.cameraApps';
 export function initCamera(host, topics) {
   installStyle();
   const source = 'RealSense';
@@ -77,9 +88,10 @@ export function initCamera(host, topics) {
   for (const name of [topics.color, topics.depth, topics.process]) host.registerTopic?.({ name, kind: KIND_IMAGE, qos: 'sensor', source }).catch(() => {});
   host.registerTopic?.({ name: topics.points, kind: KIND_POINT_CLOUD, qos: 'sensor', source }).catch(() => {});
 
-  const view = host.addView({ id: 'camera', title: 'Camera' });
+  const view = host.addView({ id: 'camera', title: 'Camera', robots: 'none' });  // App 고르기는 이 화면 위 줄의 체크박스
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
+  const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
   // 구독 체크 (이 게이트웨이가 로봇에서 받을지): 켜고 끄는 것 (카메라가 내는지) 은 RealSense 패널 (enable_color · enable_depth · pointcloud) 에서
   const subscribeStat = (label, ...names) => {
     const stat = document.createElement('label');
@@ -87,22 +99,16 @@ export function initCamera(host, topics) {
     stat.title = `subscribe ${names.join(' · ')} (uncheck = unsubscribe at the gateway; the camera keeps publishing)`;
     const box = document.createElement('input');
     box.type = 'checkbox';
-    const text = document.createElement('span');
-    stat.append(box, document.createTextNode(` ${label} `), text);
+    stat.append(box, document.createTextNode(` ${label}`));
     box.addEventListener('change', () => {
       for (const name of names) (box.checked ? host.subscribeTopic : host.unsubscribeTopic)?.(name).catch(() => {});
     });
-    // 게이트웨이가 아는 상태로 (체크 중이면 건드리지 않는다)
-    stat.update = (frames) => {
-      if (document.activeElement !== box) box.checked = !names.every((name) => host.topicInfo?.(name)?.subscribed === false);
-      text.innerHTML = box.checked ? `<b>${fpsText(frames)}</b>` : '';
-    };
+    stat.update = () => { if (document.activeElement !== box) box.checked = !names.every((name) => host.topicInfo?.(name)?.subscribed === false); };
     return stat;
   };
   const colorStat = subscribeStat('color', topics.color);
   const depthStat = subscribeStat('depth', topics.depth, topics.process);
   const pointsStat = subscribeStat('points', topics.points);
-  const linkStat = element('div', 'stat', 'waiting');
   const particleLabel = document.createElement('label');
   particleLabel.className = 'stat';
   const particles = document.createElement('input');
@@ -110,243 +116,304 @@ export function initCamera(host, topics) {
   particles.checked = true;
   particleLabel.title = 'Draw every other depth pixel (2x2) — easier to read holes';
   particleLabel.append(particles, document.createTextNode(' particles'));
-  const titleNode = element('div', 'title', topics.title);
-  toolbar.append(titleNode, colorStat, depthStat, pointsStat, linkStat, particleLabel);
-  // 로봇 여럿: 보는 로봇의 카메라를 보인다 (화면 안 로봇 상자에서 고른다) — 제목에 그 로봇 이름
-  const showRobot = () => { const focus = host.focusRobot?.(); titleNode.textContent = focus ? `${topics.title} · ${host.robotLabel(focus)}` : topics.title; };
-  window.addEventListener('robot-focus', showRobot);
-  showRobot();
-  const grid = element('div', 'rs-camera-grid');
-  root.append(toolbar, grid);
+  const apps = element('div', 'rs-camera-apps');
+  toolbar.append(element('div', 'title', topics.title), apps, colorStat, depthStat, pointsStat, particleLabel);
+  const sets = element('div', 'rs-camera-sets');
+  root.append(toolbar, sets);
   view.panel.append(root);
+  const visible = () => view.panel.classList.contains('active');
 
+  // ---- App 고르기 ----
+  const senders = new Set();  // 카메라를 보낸 적 있는 App (꼬리표)
+  let chosen = null;          // 고른 App 이름들 (null = 아직 안 골랐다 → 카메라를 보내는 첫 App)
+  try { const saved = JSON.parse(localStorage.getItem(APPS_KEY) || 'null'); if (Array.isArray(saved)) chosen = new Set(saved); } catch { /* 처음 */ }
+  const nameOf = (origin) => (host.robots?.() || []).find((robot) => robot.origin === origin)?.name || origin;
+  const shown = () => {
+    const list = [...senders].sort();
+    if (chosen) return list.filter((origin) => chosen.has(nameOf(origin)));
+    return list.slice(0, 1);
+  };
+  let appsSignature = '';
+  const renderApps = () => {
+    const robots = (host.robots?.() || []).slice().sort((a, b) => a.origin.localeCompare(b.origin));
+    const pick = new Set(shown());
+    const signature = robots.map((robot) => `${robot.origin}:${pick.has(robot.origin)}:${senders.has(robot.origin)}`).join('|');
+    if (signature === appsSignature) return;
+    appsSignature = signature;
+    apps.replaceChildren();
+    if (!robots.length) apps.append(element('span', 'none', 'no App'));
+    for (const robot of robots) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = pick.has(robot.origin);
+      box.disabled = !senders.has(robot.origin);
+      label.title = senders.has(robot.origin) ? `${robot.label} 의 카메라를 따로 한 벌 보인다` : `${robot.label} 은 카메라를 보내지 않는다`;
+      box.addEventListener('change', () => {
+        const next = new Set(shown().map(nameOf));
+        if (box.checked) next.add(robot.name); else next.delete(robot.name);
+        chosen = next;
+        try { localStorage.setItem(APPS_KEY, JSON.stringify([...next])); } catch { /* 이번만 */ }
+        syncSets();
+      });
+      label.append(box, document.createTextNode(robot.label));
+      apps.append(label);
+    }
+  };
+
+  // ---- App 한 벌: Color · Depth · Point Cloud ----
   const legendRaw = `depth: 0.2 m (blue) → 3.0 m (red) · raw depth sensor view (${topics.depth})`;
   const legendAligned = `depth: 0.2 m (blue) → 3.0 m (red) · processed depth aligned to color (${topics.process})`;
-  const color = makePane(grid, 'Color', `color: ${topics.color}`);
-  const depth = makePane(grid, 'Depth', legendRaw);
-  const points = makePane(grid, 'Point Cloud', `${topics.points} · left drag orbit · right / shift drag pan · wheel zoom · double click = reset view`);
-  points.pane.style.display = 'none';  // shown once clouds arrive
+  const camSets = new Map();  // 꼬리표 → 한 벌
+  function makeSet(origin) {
+    const block = element('div', 'rs-camera-set');
+    const head = element('div', 'rs-camera-set-head');
+    const linkStat = element('span', 'stat', 'waiting');
+    const rateStat = element('span', 'stat', '');
+    head.append(element('span', '', host.robotLabel ? host.robotLabel(origin) : origin), linkStat, rateStat);
+    const grid = element('div', 'rs-camera-grid');
+    block.append(head, grid);
+    const color = makePane(grid, 'Color', `color: ${topics.color}`);
+    const depth = makePane(grid, 'Depth', legendRaw);
+    const points = makePane(grid, 'Point Cloud', `${topics.points} · left drag orbit · right / shift drag pan · wheel zoom · double click = reset view`);
+    points.pane.style.display = 'none';  // shown once clouds arrive
+    const state = { colorFrames: 0, depthFrames: 0, lastColor: 0, lastDepth: 0, lastAligned: 0, pending: {}, last: {} };
 
-  const visible = () => view.panel.classList.contains('active');
-  const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
-  const setLink = (text, level = '') => {
-    linkStat.textContent = text;
-    linkStat.className = `stat ${level}`;
-  };
-  let colorFrames = 0, depthFrames = 0, lastColor = 0, lastDepth = 0;
-  const pending = {};  // frames that arrive while the previous one still decodes are dropped
-
-  const sizeInfo = (target, w, h, bytes) => {
-    target.empty.style.display = 'none';
-    target.info.textContent = `${w}×${h} · ${(bytes / 1024).toFixed(0)} KB`;
-  };
-  const fit = (target, w, h) => {
-    if (target.canvas.width !== w || target.canvas.height !== h) target.canvas.width = w, target.canvas.height = h;
-  };
-
-  function drawRgb(message, target) {
-    if (message.encoding !== 'rgb8' && message.encoding !== 'bgr8') return false;
-    const { width, height, data } = message;
-    fit(target, width, height);
-    const image = target.context.createImageData(width, height);
-    const step = message.step || width * 3, bgr = message.encoding === 'bgr8';
-    for (let y = 0; y < height; ++y)
-      for (let x = 0; x < width; ++x) {
-        const s = y * step + x * 3, t = (y * width + x) * 4;
-        image.data[t] = data[s + (bgr ? 2 : 0)];
-        image.data[t + 1] = data[s + 1];
-        image.data[t + 2] = data[s + (bgr ? 0 : 2)];
-        image.data[t + 3] = 255;
+    const sizeInfo = (target, w, h, bytes) => {
+      target.empty.style.display = 'none';
+      target.info.textContent = `${w}×${h} · ${(bytes / 1024).toFixed(0)} KB`;
+    };
+    const fit = (target, w, h) => {
+      if (target.canvas.width !== w || target.canvas.height !== h) target.canvas.width = w, target.canvas.height = h;
+    };
+    function drawRgb(message, target) {
+      if (message.encoding !== 'rgb8' && message.encoding !== 'bgr8') return false;
+      const { width, height, data } = message;
+      fit(target, width, height);
+      const image = target.context.createImageData(width, height);
+      const step = message.step || width * 3, bgr = message.encoding === 'bgr8';
+      for (let y = 0; y < height; ++y)
+        for (let x = 0; x < width; ++x) {
+          const s = y * step + x * 3, t = (y * width + x) * 4;
+          image.data[t] = data[s + (bgr ? 2 : 0)];
+          image.data[t + 1] = data[s + 1];
+          image.data[t + 2] = data[s + (bgr ? 0 : 2)];
+          image.data[t + 3] = 255;
+        }
+      target.context.putImageData(image, 0, 0);
+      sizeInfo(target, width, height, data.length);
+      return true;
+    }
+    function drawJpeg(message, target, label) {
+      if (state.pending[label]) return;
+      state.pending[label] = true;
+      createImageBitmap(new Blob([message.data], { type: 'image/jpeg' })).then((bitmap) => {
+        fit(target, message.width, message.height);
+        target.context.drawImage(bitmap, 0, 0, message.width, message.height);
+        bitmap.close();
+        sizeInfo(target, message.width, message.height, message.data.length);
+      }).catch(() => { target.info.textContent = 'JPEG decode failed'; }).finally(() => { state.pending[label] = false; });
+    }
+    function drawColor(message) {
+      if (!message || !message.data) return void (color.info.textContent = 'waiting');
+      if (message.encoding === 'jpeg') drawJpeg(message, color, 'color');
+      else if (!drawRgb(message, color)) color.info.textContent = `unsupported ${message.encoding}`;
+    }
+    function drawDepth(message) {
+      if (message && message.data && message.encoding === '16UC1;zlib') {  // depth is zlib-compressed on the wire (srf topic_codec)
+        new Response(new Blob([message.data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
+          .then((raw) => drawDepth({ ...message, encoding: '16UC1', data: new Uint8Array(raw) }))
+          .catch(() => { depth.info.textContent = 'depth decompress failed'; });
+        return;
       }
-    target.context.putImageData(image, 0, 0);
-    sizeInfo(target, width, height, data.length);
-    return true;
-  }
-
-  function drawJpeg(message, target, label) {
-    if (pending[label]) return;
-    pending[label] = true;
-    createImageBitmap(new Blob([message.data], { type: 'image/jpeg' })).then((bitmap) => {
-      fit(target, message.width, message.height);
-      target.context.drawImage(bitmap, 0, 0, message.width, message.height);
-      bitmap.close();
-      sizeInfo(target, message.width, message.height, message.data.length);
-    }).catch(() => { target.info.textContent = 'JPEG decode failed'; }).finally(() => { pending[label] = false; });
-  }
-
-  function drawColor(message) {
-    if (!message || !message.data) return void (color.info.textContent = 'waiting');
-    if (message.encoding === 'jpeg') drawJpeg(message, color, 'color');
-    else if (!drawRgb(message, color)) color.info.textContent = `unsupported ${message.encoding}`;
-  }
-
-  function drawDepth(message) {
-    if (message && message.data && message.encoding === '16UC1;zlib') {  // depth is zlib-compressed on the wire (srf topic_codec)
-      new Response(new Blob([message.data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
-        .then((raw) => drawDepth({ ...message, encoding: '16UC1', data: new Uint8Array(raw) }))
-        .catch(() => { depth.info.textContent = 'depth decompress failed'; });
-      return;
-    }
-    if (!message || !message.data || message.encoding !== '16UC1') {
-      depth.info.textContent = message ? `unsupported ${message.encoding}` : 'waiting';
-      return;
-    }
-    const { width, height, data } = message;
-    fit(depth, width, height);
-    const image = depth.context.createImageData(width, height);
-    for (let i = 0; i < width * height; ++i) {
-      const out = i * 4;
-      image.data[out + 3] = 255;
-      if (particles.checked && (((i % width) & 1) !== 0 || (((i / width) | 0) & 1) !== 0)) continue;  // 2x2 sample = particle
-      const mm = data[i * 2] | (data[i * 2 + 1] << 8);
-      if (mm === 0) continue;  // no return = black
-      const c = Math.round(Math.max(0, Math.min(1, (mm / 1000 - 0.2) / 2.8)) * 255) * 3;
-      image.data[out] = DEPTH_LUT[c], image.data[out + 1] = DEPTH_LUT[c + 1], image.data[out + 2] = DEPTH_LUT[c + 2];
-    }
-    depth.context.putImageData(image, 0, 0);
-    sizeInfo(depth, width, height, data.length);
-  }
-
-  // ---- point cloud: points in the depth optical frame (x right · y down · z forward), orbited by a virtual camera ----
-  const HOME = 0.6;  // orbit center: 0.6 m in front of the camera
-  const orbit = { yaw: 0, pitch: 0, distance: HOME, center: [0, 0, HOME] };
-  const cloud = { xyz: null, rgb: null, count: 0, received: 0, frames: 0, frame: '' };
-  const pointsOn = () => performance.now() - cloud.received < 2500;
-  points.canvas.width = 640;
-  points.canvas.height = 360;
-  points.canvas.classList.add('orbit');
-  const resetView = document.createElement('button');
-  resetView.textContent = 'reset view';
-  resetView.title = "Back to the camera's own view (same as the color image)";
-  const tools = element('div', 'tools');
-  points.info.replaceWith(tools);
-  tools.append(points.info, resetView);
-
-  function parseCloud(message) {
-    const field = (name) => message.fields.find((f) => f.name === name);
-    const fx = field('x'), fy = field('y'), fz = field('z'), frgb = field('rgb');
-    const count = message.width * message.height, step = message.point_step;
-    if (!fx || !fy || !fz || !step || message.data.length < count * step) return false;
-    const v = new DataView(message.data.buffer, message.data.byteOffset, message.data.byteLength);
-    const little = !message.is_bigendian;
-    if (!cloud.xyz || cloud.xyz.length < count * 3) cloud.xyz = new Float32Array(count * 3), cloud.rgb = new Uint32Array(count);
-    for (let i = 0, at = 0; i < count; ++i, at += step) {
-      cloud.xyz[i * 3] = v.getFloat32(at + fx.offset, little);
-      cloud.xyz[i * 3 + 1] = v.getFloat32(at + fy.offset, little);
-      cloud.xyz[i * 3 + 2] = v.getFloat32(at + fz.offset, little);
-      cloud.rgb[i] = frgb ? v.getUint32(at + frgb.offset, little) : 0xcdd6e4;
-    }
-    cloud.count = count;
-    cloud.frame = message.header.frame;
-    return true;
-  }
-
-  // CPU projection with a z-buffer (a few ms for ~80k points); WebGL if clouds get much larger
-  function drawCloud() {
-    const width = points.canvas.width, height = points.canvas.height;
-    const image = points.context.createImageData(width, height);
-    const px = image.data;
-    for (let i = 3; i < px.length; i += 4) px[i] = 255;
-    const zbuf = new Float32Array(width * height).fill(Infinity);
-    const cy = Math.cos(orbit.yaw), sy = Math.sin(orbit.yaw), cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
-    const focal = width * 0.71;  // about 70° like the color camera
-    const [ox, oy, oz] = orbit.center;
-    for (let i = 0; i < cloud.count; ++i) {
-      const x0 = cloud.xyz[i * 3] - ox, y0 = cloud.xyz[i * 3 + 1] - oy, z0 = cloud.xyz[i * 3 + 2] - oz;
-      const x1 = cy * x0 + sy * z0, z1 = -sy * x0 + cy * z0;  // yaw around the vertical (y) axis
-      const y2 = cp * y0 - sp * z1, z2 = sp * y0 + cp * z1;   // pitch around x
-      const z = z2 + orbit.distance;
-      if (z <= 0.02) continue;
-      const u = Math.round(focal * x1 / z + width / 2), w = Math.round(focal * y2 / z + height / 2);
-      if (u < 0 || w < 0 || u >= width - 1 || w >= height - 1) continue;
-      const c = cloud.rgb[i];
-      for (let k = 0; k < 4; ++k) {  // 2x2 point
-        const at = (w + (k >> 1)) * width + u + (k & 1);
-        if (z >= zbuf[at]) continue;
-        zbuf[at] = z;
-        px[at * 4] = (c >> 16) & 255, px[at * 4 + 1] = (c >> 8) & 255, px[at * 4 + 2] = c & 255;
+      if (!message || !message.data || message.encoding !== '16UC1') {
+        depth.info.textContent = message ? `unsupported ${message.encoding}` : 'waiting';
+        return;
       }
+      const { width, height, data } = message;
+      fit(depth, width, height);
+      const image = depth.context.createImageData(width, height);
+      for (let i = 0; i < width * height; ++i) {
+        const out = i * 4;
+        image.data[out + 3] = 255;
+        if (particles.checked && (((i % width) & 1) !== 0 || (((i / width) | 0) & 1) !== 0)) continue;  // 2x2 sample = particle
+        const mm = data[i * 2] | (data[i * 2 + 1] << 8);
+        if (mm === 0) continue;  // no return = black
+        const c = Math.round(Math.max(0, Math.min(1, (mm / 1000 - 0.2) / 2.8)) * 255) * 3;
+        image.data[out] = DEPTH_LUT[c], image.data[out + 1] = DEPTH_LUT[c + 1], image.data[out + 2] = DEPTH_LUT[c + 2];
+      }
+      depth.context.putImageData(image, 0, 0);
+      sizeInfo(depth, width, height, data.length);
     }
-    points.context.putImageData(image, 0, 0);
-    points.empty.style.display = cloud.count ? 'none' : '';
-    points.info.textContent = `${cloud.count.toLocaleString()} points · ${cloud.frame}`;
-  }
 
-  let dragging = null;
-  points.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  points.canvas.addEventListener('pointerdown', (event) => {
-    dragging = { x: event.clientX, y: event.clientY, pan: event.button === 2 || event.shiftKey };
-    points.canvas.setPointerCapture(event.pointerId);
-  });
-  points.canvas.addEventListener('pointermove', (event) => {
-    if (!dragging) return;
-    const dx = event.clientX - dragging.x, dy = event.clientY - dragging.y;
-    if (dragging.pan) {  // screen right / down in cloud coordinates (inverse of drawCloud's rotation): the scene follows the hand
+    // ---- point cloud: points in the depth optical frame (x right · y down · z forward), orbited by a virtual camera ----
+    const HOME = 0.6;
+    const orbit = { yaw: 0, pitch: 0, distance: HOME, center: [0, 0, HOME] };
+    const cloud = { xyz: null, rgb: null, count: 0, received: 0, frames: 0, frame: '' };
+    const pointsOn = () => performance.now() - cloud.received < 2500;
+    points.canvas.width = 640;
+    points.canvas.height = 360;
+    points.canvas.classList.add('orbit');
+    const resetView = document.createElement('button');
+    resetView.textContent = 'reset view';
+    resetView.title = "Back to the camera's own view (same as the color image)";
+    const tools = element('div', 'tools');
+    points.info.replaceWith(tools);
+    tools.append(points.info, resetView);
+    function parseCloud(message) {
+      const field = (name) => message.fields.find((f) => f.name === name);
+      const fx = field('x'), fy = field('y'), fz = field('z'), frgb = field('rgb');
+      const count = message.width * message.height, step = message.point_step;
+      if (!fx || !fy || !fz || !step || message.data.length < count * step) return false;
+      const v = new DataView(message.data.buffer, message.data.byteOffset, message.data.byteLength);
+      const little = !message.is_bigendian;
+      if (!cloud.xyz || cloud.xyz.length < count * 3) cloud.xyz = new Float32Array(count * 3), cloud.rgb = new Uint32Array(count);
+      for (let i = 0, at = 0; i < count; ++i, at += step) {
+        cloud.xyz[i * 3] = v.getFloat32(at + fx.offset, little);
+        cloud.xyz[i * 3 + 1] = v.getFloat32(at + fy.offset, little);
+        cloud.xyz[i * 3 + 2] = v.getFloat32(at + fz.offset, little);
+        cloud.rgb[i] = frgb ? v.getUint32(at + frgb.offset, little) : 0xcdd6e4;
+      }
+      cloud.count = count;
+      cloud.frame = message.header.frame;
+      return true;
+    }
+    function drawCloud() {  // CPU projection with a z-buffer (a few ms for ~80k points)
+      const width = points.canvas.width, height = points.canvas.height;
+      const image = points.context.createImageData(width, height);
+      const px = image.data;
+      for (let i = 3; i < px.length; i += 4) px[i] = 255;
+      const zbuf = new Float32Array(width * height).fill(Infinity);
       const cy = Math.cos(orbit.yaw), sy = Math.sin(orbit.yaw), cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
-      const right = [cy, 0, sy], down = [sy * sp, cp, -cy * sp];
-      const scale = orbit.distance / (points.canvas.width * 0.71) * (points.canvas.width / points.canvas.clientWidth);
-      for (let k = 0; k < 3; ++k) orbit.center[k] -= (right[k] * dx + down[k] * dy) * scale;
-    } else {
-      orbit.yaw += dx * 0.01;
-      orbit.pitch = Math.max(-1.5, Math.min(1.5, orbit.pitch - dy * 0.01));
+      const focal = width * 0.71;
+      const [ox, oy, oz] = orbit.center;
+      for (let i = 0; i < cloud.count; ++i) {
+        const x0 = cloud.xyz[i * 3] - ox, y0 = cloud.xyz[i * 3 + 1] - oy, z0 = cloud.xyz[i * 3 + 2] - oz;
+        const x1 = cy * x0 + sy * z0, z1 = -sy * x0 + cy * z0;
+        const y2 = cp * y0 - sp * z1, z2 = sp * y0 + cp * z1;
+        const z = z2 + orbit.distance;
+        if (z <= 0.02) continue;
+        const u = Math.round(focal * x1 / z + width / 2), w = Math.round(focal * y2 / z + height / 2);
+        if (u < 0 || w < 0 || u >= width - 1 || w >= height - 1) continue;
+        const c = cloud.rgb[i];
+        for (let k = 0; k < 4; ++k) {
+          const at = (w + (k >> 1)) * width + u + (k & 1);
+          if (z >= zbuf[at]) continue;
+          zbuf[at] = z;
+          px[at * 4] = (c >> 16) & 255, px[at * 4 + 1] = (c >> 8) & 255, px[at * 4 + 2] = c & 255;
+        }
+      }
+      points.context.putImageData(image, 0, 0);
+      points.empty.style.display = cloud.count ? 'none' : '';
+      points.info.textContent = `${cloud.count.toLocaleString()} points · ${cloud.frame}`;
     }
-    dragging.x = event.clientX, dragging.y = event.clientY;
-    if (cloud.count) drawCloud();
-  });
-  points.canvas.addEventListener('pointerup', () => { dragging = null; });
-  points.canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    orbit.distance = Math.max(0.05, Math.min(10, orbit.distance * Math.exp(event.deltaY * 0.001)));
-    if (cloud.count) drawCloud();
-  }, { passive: false });
-  const resetOrbit = () => {
-    Object.assign(orbit, { yaw: 0, pitch: 0, distance: HOME, center: [0, 0, HOME] });
-    if (cloud.count) drawCloud();
-  };
-  points.canvas.addEventListener('dblclick', resetOrbit);
-  resetView.addEventListener('click', resetOrbit);
+    let dragging = null;
+    points.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+    points.canvas.addEventListener('pointerdown', (event) => {
+      dragging = { x: event.clientX, y: event.clientY, pan: event.button === 2 || event.shiftKey };
+      points.canvas.setPointerCapture(event.pointerId);
+    });
+    points.canvas.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const dx = event.clientX - dragging.x, dy = event.clientY - dragging.y;
+      if (dragging.pan) {
+        const cy = Math.cos(orbit.yaw), sy = Math.sin(orbit.yaw), cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
+        const right = [cy, 0, sy], down = [sy * sp, cp, -cy * sp];
+        const scale = orbit.distance / (points.canvas.width * 0.71) * (points.canvas.width / points.canvas.clientWidth);
+        for (let k = 0; k < 3; ++k) orbit.center[k] -= (right[k] * dx + down[k] * dy) * scale;
+      } else {
+        orbit.yaw += dx * 0.01;
+        orbit.pitch = Math.max(-1.5, Math.min(1.5, orbit.pitch - dy * 0.01));
+      }
+      dragging.x = event.clientX, dragging.y = event.clientY;
+      if (cloud.count) drawCloud();
+    });
+    points.canvas.addEventListener('pointerup', () => { dragging = null; });
+    points.canvas.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      orbit.distance = Math.max(0.05, Math.min(10, orbit.distance * Math.exp(event.deltaY * 0.001)));
+      if (cloud.count) drawCloud();
+    }, { passive: false });
+    const resetOrbit = () => {
+      Object.assign(orbit, { yaw: 0, pitch: 0, distance: HOME, center: [0, 0, HOME] });
+      if (cloud.count) drawCloud();
+    };
+    points.canvas.addEventListener('dblclick', resetOrbit);
+    resetView.addEventListener('click', resetOrbit);
 
-  // ---- topics ----
-  let lastAligned = 0;
-  const alignedFresh = () => performance.now() - lastAligned < 1000;
-  const onDepth = (aligned) => (message) => {
-    if (aligned) lastAligned = performance.now();
-    else if (alignedFresh()) return;  // while processed depth arrives the raw one is neither drawn nor counted
-    depth.legend.textContent = aligned ? legendAligned : legendRaw;
-    depthFrames += 1;
-    lastDepth = performance.now();
-    if (visible()) drawDepth(message);
+    const alignedFresh = () => performance.now() - state.lastAligned < 1000;
+    return {
+      block,
+      color(message) {
+        state.colorFrames += 1;
+        state.lastColor = performance.now();
+        state.last.color = message;
+        if (visible()) drawColor(message);
+      },
+      depth(message, aligned) {
+        if (aligned) state.lastAligned = performance.now();
+        else if (alignedFresh()) return;  // while processed depth arrives the raw one is neither drawn nor counted
+        depth.legend.textContent = aligned ? legendAligned : legendRaw;
+        state.depthFrames += 1;
+        state.lastDepth = performance.now();
+        state.last.depth = message;
+        if (visible()) drawDepth(message);
+      },
+      points(message) {
+        cloud.received = performance.now();
+        cloud.frames += 1;
+        state.last.points = message;
+        points.pane.style.display = '';
+        if (visible() && !dragging && parseCloud(message)) drawCloud();
+      },
+      redraw() {  // opening the tab draws the latest frames right away
+        if (state.last.color) drawColor(state.last.color);
+        if (state.last.depth) drawDepth(state.last.depth);
+        if (state.last.points && pointsOn() && parseCloud(state.last.points)) drawCloud();
+      },
+      tick() {
+        points.pane.style.display = pointsOn() ? '' : 'none';  // turning pointcloud off closes the pane
+        rateStat.textContent = `color ${fpsText(state.colorFrames)} · depth ${fpsText(state.depthFrames)} · points ${fpsText(cloud.frames)}`;
+        state.colorFrames = 0, state.depthFrames = 0, cloud.frames = 0;
+        const now = performance.now();
+        const set = (text, level) => { linkStat.textContent = text; linkStat.className = `stat ${level}`; };
+        if (!state.lastColor && !state.lastDepth) set('no camera messages', 'warn');
+        else if (now - Math.max(state.lastColor, state.lastDepth) > 2500) set('stalled', 'bad');
+        else set('streaming', 'ok');
+      },
+    };
+  }
+
+  // 고른 App 마다 한 벌 (고른 차례 = 이름 차례), 안 고른 App 의 벌은 없앤다 — 프레임은 그 App 의 벌로만 간다
+  function syncSets() {
+    const want = shown();
+    for (const [origin, set] of camSets) if (!want.includes(origin)) { set.block.remove(); camSets.delete(origin); }
+    for (const origin of want) {
+      if (!camSets.has(origin)) camSets.set(origin, makeSet(origin));
+      sets.append(camSets.get(origin).block);  // 이름 차례로 다시 놓는다
+    }
+    if (!want.length) sets.replaceChildren(element('div', 'rs-camera-empty', senders.size ? '보일 App 을 위 줄에서 고른다' : 'no camera messages'));
+    else sets.querySelector(':scope > .rs-camera-empty')?.remove();
+    renderApps();
+    if (visible()) for (const set of camSets.values()) set.redraw();
+  }
+  const route = (handler) => (message, origin = '') => {
+    if (!senders.has(origin)) { senders.add(origin); syncSets(); }
+    const set = camSets.get(origin);
+    if (set) handler(set, message);
   };
-  host.onTopic(topics.color, (message) => {
-    colorFrames += 1;
-    lastColor = performance.now();
-    if (visible()) drawColor(message);
-  });
-  host.onTopic(topics.depth, onDepth(false));
-  host.onTopic(topics.process, onDepth(true));
-  host.onTopic(topics.points, (message) => {
-    cloud.received = performance.now();
-    cloud.frames += 1;
-    points.pane.style.display = '';
-    if (visible() && !dragging && parseCloud(message)) drawCloud();
-  }, { kind: KIND_POINT_CLOUD, qos: 'sensor' });
-  view.tab.addEventListener('click', () => {  // opening the tab draws the latest frames right away
-    if (host.latest(topics.color)) drawColor(host.latest(topics.color));
-    const d = host.latest(alignedFresh() ? topics.process : topics.depth);
-    if (d) drawDepth(d);
-    const c = host.latest(topics.points);
-    if (c && pointsOn() && parseCloud(c)) drawCloud();
-  });
+  host.onTopic(topics.color, route((set, message) => set.color(message)), { allOrigins: true });
+  host.onTopic(topics.depth, route((set, message) => set.depth(message, false)), { allOrigins: true });
+  host.onTopic(topics.process, route((set, message) => set.depth(message, true)), { allOrigins: true });
+  host.onTopic(topics.points, route((set, message) => set.points(message)), { kind: KIND_POINT_CLOUD, qos: 'sensor', allOrigins: true });
+  view.tab.addEventListener('click', () => { for (const set of camSets.values()) set.redraw(); });
+  syncSets();
 
   setInterval(() => {
-    colorStat.update(colorFrames);
-    depthStat.update(depthFrames);
-    points.pane.style.display = pointsOn() ? '' : 'none';  // turning pointcloud off closes the pane
-    pointsStat.update(cloud.frames);
-    colorFrames = 0, depthFrames = 0, cloud.frames = 0;
-    const now = performance.now();
-    if (!lastColor && !lastDepth) setLink('no camera messages', 'warn');
-    else if (now - Math.max(lastColor, lastDepth) > 2500) setLink('stalled', 'bad');
-    else setLink('streaming', 'ok');
+    colorStat.update();
+    depthStat.update();
+    pointsStat.update();
+    renderApps();
+    for (const set of camSets.values()) set.tick();
   }, 1000);
 }
