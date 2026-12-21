@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -9,6 +10,7 @@ class QDockWidget;
 class QLabel;
 class QPushButton;
 class QTimer;
+class QWidget;
 
 namespace realsense_srf::viz {
 
@@ -16,9 +18,13 @@ namespace realsense_srf::viz {
 // color/depth fps and frame age — and color · depth · point cloud on/off buttons (RealSenseNode parameters
 // enable_color · enable_depth · pointcloud on camera_node; the state comes back in the same status).
 // Works from a remote viewer. status_name is the DiagnosticStatus name the sensor publishes ("RealSense D435").
+// When a DepthProcessorNode (depth_processor) runs, a "Depth processing" section shows one on/off button per step (its parameters)
+// and this frame's floor correction / filled pixels from <process_topic>/pose — hidden until that topic arrives (same as web).
 class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
  public:
-  explicit RealSenseQtPlugin(std::string status_name = "RealSense D435", std::string camera_node = "realsense");
+  explicit RealSenseQtPlugin(std::string status_name = "RealSense D435", std::string camera_node = "realsense",
+                             std::string depth_processor = "depth_processor",
+                             std::string process_topic = "camera/depth/image_rect_raw/process");
   void initialize(srf_viz::qt::VizHost& host) override;
   void shutdown() override;
 
@@ -27,9 +33,13 @@ class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
   void refresh();
 
   void toggle(const char* key, const char* parameter);
+  void toggle_step(const char* key, const char* label);
+  void refresh_processing();
 
   std::string status_name_;
   std::string camera_node_;
+  std::string depth_processor_;
+  std::string pose_topic_;
   srf_viz::qt::VizHost* host_ = nullptr;
   std::shared_ptr<State> state_;
   QDockWidget* dock_ = nullptr;
@@ -44,10 +54,16 @@ class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
   QPushButton* color_button_ = nullptr;
   QPushButton* depth_button_ = nullptr;
   QPushButton* cloud_button_ = nullptr;
+  QWidget* processing_ = nullptr;  // Depth processing 칸 (pose 가 오기 전엔 숨김)
+  std::map<std::string, std::pair<QLabel*, QPushButton*>> steps_;  // 파라미터 키 → 행 · 버튼
+  QLabel* floor_ = nullptr;
+  QLabel* filled_ = nullptr;
+  QLabel* fitted_ = nullptr;
 };
 
 // Adds the plugin as "realsense" (select it with --plugins …,realsense).
 void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name = "RealSense D435",
-                        std::string camera_node = "realsense");
+                        std::string camera_node = "realsense", std::string depth_processor = "depth_processor",
+                        std::string process_topic = "camera/depth/image_rect_raw/process");
 
 }  // namespace realsense_srf::viz

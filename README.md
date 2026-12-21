@@ -246,7 +246,7 @@ The web plugin also adds a **Camera** tab: color, depth (the processed one when 
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
 | Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
-| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_srf_tui_plugin.hpp`) | `realsense_srf::viz::register_tui_plugin(registry);` | `realsense` (tab "RealSense") |
+| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (main menu → "RealSense" screen) |
 | Web | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (panel "RealSense") |
 
 Each `register_*_plugin` takes an optional status name — the node's `diagnostics_name`, default `"RealSense D435"` (the web one takes `RealSenseWebOptions{status_name, depth_processor, processed_topic}`). The web plugin is a `srf_viz::web::VizWebPlugin`: its `configure()` adds this repo's `viz/web/www` (holding `plugins/realsense.js`) to the gateway's static folders, so the app needs no copy of the JS.

@@ -18,6 +18,7 @@
 
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
+#include "core/depth_processing_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 
 namespace realsense_srf::viz {
@@ -26,6 +27,14 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr auto kNoData = std::chrono::seconds(3);
+constexpr auto kNoPose = std::chrono::milliseconds(2500);
+constexpr std::tuple<const char*, const char*, const char*> kSteps[] = {  // [DepthProcessorNode parameter, label, tooltip] — web 과 같다
+    {"mask", "mask", "Drop the pixels the camera sees of the robot itself (e.g. its gripper)"},
+    {"range_filter", "range", "Drop depth beyond max_range_m"},
+    {"floor_fit", "floor fit", "Fit the floor plane each frame and correct the camera pose (up to 5° and 4 cm)"},
+    {"body_filter", "body", "Drop points inside the robot's body box"},
+    {"fill_holes", "fill gaps", "Join depth broken up inside one object (transparent plastic, glare); keeps object-to-floor jumps"},
+};
 
 QString value(const std::map<std::string, std::string>& values, const std::string& key) {
   const auto found = values.find(key);
@@ -41,12 +50,17 @@ struct RealSenseQtPlugin::State {
   std::mutex mutex;
   std::optional<srf_engine::msgs::DiagnosticStatus> status;
   Clock::time_point at{};
+  std::optional<std::string> pose;  // <process>/pose JSON
+  Clock::time_point pose_at{};
 };
 
-RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name, std::string camera_node)
+RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name, std::string camera_node, std::string depth_processor,
+                                     std::string process_topic)
     : VizPlugin({"realsense", "RealSense", "1.0", {"diagnostics"}}),
       status_name_(std::move(status_name)),
       camera_node_(std::move(camera_node)),
+      depth_processor_(std::move(depth_processor)),
+      pose_topic_(std::move(process_topic) + "/pose"),
       state_(std::make_shared<State>()) {}
 
 void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
@@ -61,6 +75,15 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
           state->status = status;
           state->at = Clock::now();
         }
+      },
+      srf_engine::QOS_DEFAULT);
+  host.model().node().subscribe<srf_engine::msgs::String>(
+      pose_topic_,
+      [state = state_, model = &host.model()](const srf_engine::msgs::String& message) {
+        if (!model->from_focus()) return;
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->pose = message.data;
+        state->pose_at = Clock::now();
       },
       srf_engine::QOS_DEFAULT);
 
@@ -99,6 +122,36 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
     buttons->addWidget(*button);
   }
   grid->addLayout(buttons, grid->rowCount(), 0, 1, 2);
+
+  // Depth processing (DepthProcessorNode): 단계마다 켜고 끄기 + 이번 장의 바닥 보정
+  processing_ = new QWidget(panel);
+  processing_->hide();
+  auto* steps = new QGridLayout(processing_);
+  steps->setContentsMargins(0, 6, 0, 0);
+  steps->setHorizontalSpacing(8);
+  steps->setVerticalSpacing(3);
+  const auto add_step_row = [&](const char* label) {
+    const int row = steps->rowCount();
+    steps->addWidget(new QLabel(label, processing_), row, 0);
+    auto* target = new QLabel("-", processing_);
+    target->setWordWrap(true);
+    steps->addWidget(target, row, 1);
+    return target;
+  };
+  auto* step_buttons = new QHBoxLayout;
+  for (const auto& [key, label, tip] : kSteps) {
+    auto* button = new QPushButton(label, processing_);
+    button->setToolTip(tip);
+    QObject::connect(button, &QPushButton::clicked, dock_, [this, key = key, label = label] { toggle_step(key, label); });
+    step_buttons->addWidget(button);
+    steps_[key] = {add_step_row(label), button};
+  }
+  floor_ = add_step_row("floor this frame");
+  filled_ = add_step_row("filled this frame");
+  fitted_ = add_step_row("camera (fitted)");
+  steps->addLayout(step_buttons, steps->rowCount(), 0, 1, 2);
+  steps->setColumnStretch(1, 1);
+  grid->addWidget(processing_, grid->rowCount(), 0, 1, 2);
   grid->setColumnStretch(1, 1);
   grid->setRowStretch(grid->rowCount(), 1);
   dock_->setWidget(panel);
@@ -128,7 +181,49 @@ void RealSenseQtPlugin::toggle(const char* key, const char* parameter) {
       ok ? QString("%1: %2").arg(parameter, !on ? "on" : "off") : QString("%1: %2").arg(parameter, QString::fromStdString(error)), 4000);
 }
 
+void RealSenseQtPlugin::toggle_step(const char* key, const char* label) {
+  bool on = false;
+  {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    const auto view = state_->pose ? parse_processing(*state_->pose) : std::nullopt;
+    on = view && view->steps.count(key) != 0 && view->steps.at(key);
+  }
+  std::string error;
+  const bool ok = host_->model().set_parameters(depth_processor_, {{key, srf_engine::ParamValue{!on}}}, error);
+  host_->window().statusBar()->showMessage(
+      ok ? QString("%1: %2").arg(label, !on ? "on" : "off") : QString("%1: %2").arg(label, QString::fromStdString(error.empty() ? "failed" : error)), 4000);
+}
+
+void RealSenseQtPlugin::refresh_processing() {
+  std::optional<ProcessingView> view;
+  bool live = false;
+  {
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    if (state_->pose) view = parse_processing(*state_->pose);
+    live = view && Clock::now() - state_->pose_at <= kNoPose;
+  }
+  processing_->setVisible(view.has_value());  // pose 가 한 번도 안 왔으면 (DepthProcessorNode 없음) 숨긴다
+  if (!view) return;
+  const auto colored = [](const char* color, const QString& text) { return QString("<span style='color:%1'>%2</span>").arg(color, text.toHtmlEscaped()); };
+  for (const auto& [key, label, tip] : kSteps) {
+    const bool on = view->steps[key];
+    auto [row, button] = steps_[key];
+    row->setText(!live ? QString("-") : on ? colored("#54d18c", "on") : colored("#ffb36b", "off"));
+    button->setText(QString("%1 %2").arg(label, on ? "off" : "on"));
+  }
+  if (!live) {
+    steps_["mask"].first->setText(QString("- (no %1)").arg(QString::fromStdString(pose_topic_)));
+    floor_->setText("-");
+    filled_->setText("-");
+    return;
+  }
+  floor_->setText(view->floor == "-" ? QString("-") : colored(view->floor_ok ? "#54d18c" : "#ffb36b", QString::fromStdString(view->floor)));
+  filled_->setText(QString::fromStdString(view->filled));
+  fitted_->setText(QString::fromStdString(view->camera));
+}
+
 void RealSenseQtPlugin::refresh() {
+  refresh_processing();
   std::optional<srf_engine::msgs::DiagnosticStatus> status;
   bool stale = true;
   {
@@ -145,8 +240,9 @@ void RealSenseQtPlugin::refresh() {
   for (const auto& entry : status->values) values[entry.key] = entry.value;
   status_->setText(QString("<span style='color:%1'>%2</span>")
                        .arg(level_color(status->level), QString::fromStdString(status->message.empty() ? "-" : status->message).toHtmlEscaped()));
-  const auto stream = [&](const char* fps, const char* age) {
-    return QString("<b>%1 fps</b> · age %2 s").arg(value(values, fps), value(values, age));
+  const auto stream = [&](const char* fps, const char* age) {  // 프레임이 2 초 넘게 늦으면 경고 색 (web 과 같다)
+    const QString text = QString("<b>%1 fps</b> · age %2 s").arg(value(values, fps), value(values, age));
+    return value(values, age).toDouble() > 2 ? QString("<span style='color:#ffb36b'>%1</span>").arg(text) : text;
   };
   color_->setText(stream("color_fps", "color_age"));
   depth_->setText(stream("depth_fps", "depth_age"));
@@ -160,8 +256,11 @@ void RealSenseQtPlugin::refresh() {
     button->setText(QString("%1 %2").arg(label, value(values, key) == "on" ? "off" : "on"));
 }
 
-void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name, std::string camera_node) {
-  registry.add("realsense", [status_name, camera_node] { return std::make_unique<RealSenseQtPlugin>(status_name, camera_node); });
+void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name, std::string camera_node,
+                        std::string depth_processor, std::string process_topic) {
+  registry.add("realsense", [status_name, camera_node, depth_processor, process_topic] {
+    return std::make_unique<RealSenseQtPlugin>(status_name, camera_node, depth_processor, process_topic);
+  });
 }
 
 }  // namespace realsense_srf::viz

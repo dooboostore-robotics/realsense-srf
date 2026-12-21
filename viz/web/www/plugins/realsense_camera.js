@@ -11,7 +11,7 @@ const KIND_IMAGE = 17;
 const KIND_POINT_CLOUD = 21;
 
 const STYLE = `
-.rs-camera { position: absolute; inset: 0; box-sizing: border-box; padding-top: 44px; display: flex; flex-direction: column; background: #0b0f15; min-height: 0; }
+.rs-camera { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; background: #0b0f15; min-height: 0; }
 .rs-camera-toolbar { display: flex; align-items: center; gap: 16px; padding: 8px 12px; border-bottom: 1px solid #263041; background: #121821; color: #cdd6e4; font-size: 12px; flex: none; }
 .rs-camera-toolbar .title { font-weight: 600; color: #e8eef8; }
 .rs-camera-toolbar .stat { color: #8e9bb0; white-space: nowrap; }
@@ -38,6 +38,7 @@ const STYLE = `
 .rs-camera-set { display: flex; flex-direction: column; min-height: 320px; flex: 1; border-bottom: 1px solid #263041; }
 .rs-camera-set-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px 0; color: #e8eef8; font-size: 12px; font-weight: 600; }
 .rs-camera-set-head .stat { font-weight: 400; color: #8e9bb0; }
+.rs-camera-set-head label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .rs-camera-set .rs-camera-grid { flex: 1; }
 @media (max-width: 900px) { .rs-camera-grid { grid-template-columns: 1fr; } }
 `;
@@ -78,9 +79,8 @@ function makePane(parent, name, legendText) {
 }
 
 // topics: { title, color, depth, process, points }
-// App 여럿 (로봇 여럿 · viz): 위 줄의 App 체크박스로 고른 App 마다 카메라 한 벌 (Color · Depth · Point Cloud) 을 따로 그린다 —
-//   한 화면에 여러 App 의 영상이 섞여 번갈아 보이지 않게. 처음에는 카메라를 보내는 첫 App 만 (고른 것은 이 브라우저에 남는다)
-const APPS_KEY = 'srf.cameraApps';
+// App 여럿 (로봇 여럿 · viz): 헤더에서 고른 대상 App 마다 카메라 한 벌 (Color · Depth · Point Cloud) 을 따로 그린다 —
+//   한 화면에 여러 App 의 영상이 섞여 번갈아 보이지 않게. 이 화면이 따로 고르지 않는다 (로봇 App 이 없으면 카메라를 보내는 첫 App)
 export function initCamera(host, topics) {
   installStyle();
   const source = 'RealSense';
@@ -88,7 +88,7 @@ export function initCamera(host, topics) {
   for (const name of [topics.color, topics.depth, topics.process]) host.registerTopic?.({ name, kind: KIND_IMAGE, qos: 'sensor', source }).catch(() => {});
   host.registerTopic?.({ name: topics.points, kind: KIND_POINT_CLOUD, qos: 'sensor', source }).catch(() => {});
 
-  const view = host.addView({ id: 'camera', title: 'Camera', robots: 'none' });  // App 고르기는 이 화면 위 줄의 체크박스
+  const view = host.addView({ id: 'camera', title: 'Camera', robots: 'none' });  // 보일 App = 헤더 대상
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
   const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
@@ -123,56 +123,67 @@ export function initCamera(host, topics) {
   view.panel.append(root);
   const visible = () => view.panel.classList.contains('active');
 
-  // ---- App 고르기 ----
+  // ---- 보일 App = 헤더 대상 중 카메라를 보내는 것 (★ 먼저) ----
   const senders = new Set();  // 카메라를 보낸 적 있는 App (꼬리표)
-  let chosen = null;          // 고른 App 이름들 (null = 아직 안 골랐다 → 카메라를 보내는 첫 App)
-  try { const saved = JSON.parse(localStorage.getItem(APPS_KEY) || 'null'); if (Array.isArray(saved)) chosen = new Set(saved); } catch { /* 처음 */ }
   const nameOf = (origin) => (host.robots?.() || []).find((robot) => robot.origin === origin)?.name || origin;
   const shown = () => {
-    const list = [...senders].sort();
-    if (chosen) return list.filter((origin) => chosen.has(nameOf(origin)));
-    return list.slice(0, 1);
+    const targets = host.targets?.() || [];
+    const reference = host.reference?.() || host.focusRobot?.();
+    if (!targets.length) return [...senders].sort().slice(0, 1);
+    return targets.filter((origin) => senders.has(origin)).sort((a, b) => (b === reference) - (a === reference) || a.localeCompare(b));
   };
   let appsSignature = '';
-  const renderApps = () => {
-    const robots = (host.robots?.() || []).slice().sort((a, b) => a.origin.localeCompare(b.origin));
-    const pick = new Set(shown());
-    const signature = robots.map((robot) => `${robot.origin}:${pick.has(robot.origin)}:${senders.has(robot.origin)}`).join('|');
+  const renderApps = () => {  // 위 줄: 무엇을 보이는지만 (고르기는 헤더)
+    const list = shown();
+    const missing = (host.targets?.() || []).filter((origin) => !senders.has(origin));
+    const signature = list.join('|') + '/' + missing.join('|');
     if (signature === appsSignature) return;
     appsSignature = signature;
-    apps.replaceChildren();
-    if (!robots.length) apps.append(element('span', 'none', 'no App'));
-    for (const robot of robots) {
-      const label = document.createElement('label');
-      const box = document.createElement('input');
-      box.type = 'checkbox';
-      box.checked = pick.has(robot.origin);
-      box.disabled = !senders.has(robot.origin);
-      label.title = senders.has(robot.origin) ? `${robot.label} 의 카메라를 따로 한 벌 보인다` : `${robot.label} 은 카메라를 보내지 않는다`;
-      box.addEventListener('change', () => {
-        const next = new Set(shown().map(nameOf));
-        if (box.checked) next.add(robot.name); else next.delete(robot.name);
-        chosen = next;
-        try { localStorage.setItem(APPS_KEY, JSON.stringify([...next])); } catch { /* 이번만 */ }
-        syncSets();
-      });
-      label.append(box, document.createTextNode(robot.label));
-      apps.append(label);
-    }
+    apps.replaceChildren(element('span', '', list.length ? `→ ${list.map((origin) => (origin === host.reference?.() ? '★ ' : '') + (host.robotLabel ? host.robotLabel(origin) : origin)).join(', ')}` : '대상이 카메라를 보내지 않는다'));
+    if (missing.length) apps.append(element('span', 'none', `(카메라 없음: ${missing.map((origin) => (host.robotLabel ? host.robotLabel(origin) : origin)).join(', ')})`));
   };
 
   // ---- App 한 벌: Color · Depth · Point Cloud ----
   const legendRaw = `depth: 0.2 m (blue) → 3.0 m (red) · raw depth sensor view (${topics.depth})`;
   const legendAligned = `depth: 0.2 m (blue) → 3.0 m (red) · processed depth aligned to color (${topics.process})`;
   const camSets = new Map();  // 꼬리표 → 한 벌
+  // 벌 머리의 체크 = 이 로봇 카메라 보기. 끄면 한 줄로 접고 그 App 의 카메라 토픽 구독도 끊는다 (영상이 무겁다). App 이름으로 기억
+  const OFF_KEY = 'srf.cameraOff';
+  const camerasOff = new Set((() => { try { return JSON.parse(localStorage.getItem(OFF_KEY) || '[]'); } catch { return []; } })());
+  const cameraTopics = [topics.color, topics.depth, topics.process, topics.points];
+  const subscribeApp = (name, on) => {
+    for (const topic of cameraTopics) host.rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name: topic, app: name }).catch(() => {});
+  };
   function makeSet(origin) {
     const block = element('div', 'rs-camera-set');
     const head = element('div', 'rs-camera-set-head');
     const linkStat = element('span', 'stat', 'waiting');
     const rateStat = element('span', 'stat', '');
-    head.append(element('span', '', host.robotLabel ? host.robotLabel(origin) : origin), linkStat, rateStat);
+    const appName = nameOf(origin);
+    const showLabel = document.createElement('label');
+    const showBox = document.createElement('input');
+    showBox.type = 'checkbox';
+    showBox.checked = !camerasOff.has(appName);
+    showLabel.title = '이 로봇 카메라 보기 — 끄면 접고 이 App 의 카메라 토픽 구독을 끊는다';
+    showLabel.append(showBox, document.createTextNode(` ${host.robotLabel ? host.robotLabel(origin) : origin}`));
+    head.append(showLabel, linkStat, rateStat);
     const grid = element('div', 'rs-camera-grid');
     block.append(head, grid);
+    const applyShown = () => {
+      grid.style.display = showBox.checked ? '' : 'none';
+      block.style.minHeight = showBox.checked ? '' : '0';
+      block.style.flex = showBox.checked ? '' : 'none';
+      rateStat.style.display = showBox.checked ? '' : 'none';
+    };
+    showBox.addEventListener('change', () => {
+      if (showBox.checked) camerasOff.delete(appName); else camerasOff.add(appName);
+      try { localStorage.setItem(OFF_KEY, JSON.stringify([...camerasOff])); } catch { /* 이번만 */ }
+      subscribeApp(appName, showBox.checked);
+      applyShown();
+      if (showBox.checked) redraw();
+    });
+    applyShown();
+    if (!showBox.checked) subscribeApp(appName, false);
     const color = makePane(grid, 'Color', `color: ${topics.color}`);
     const depth = makePane(grid, 'Depth', legendRaw);
     const points = makePane(grid, 'Point Cloud', `${topics.points} · left drag orbit · right / shift drag pan · wheel zoom · double click = reset view`);
@@ -342,15 +353,17 @@ export function initCamera(host, topics) {
     resetView.addEventListener('click', resetOrbit);
 
     const alignedFresh = () => performance.now() - state.lastAligned < 1000;
-    return {
+    const setApi = {
       block,
       color(message) {
+        if (!showBox.checked) return;
         state.colorFrames += 1;
         state.lastColor = performance.now();
         state.last.color = message;
         if (visible()) drawColor(message);
       },
       depth(message, aligned) {
+        if (!showBox.checked) return;
         if (aligned) state.lastAligned = performance.now();
         else if (alignedFresh()) return;  // while processed depth arrives the raw one is neither drawn nor counted
         depth.legend.textContent = aligned ? legendAligned : legendRaw;
@@ -360,24 +373,31 @@ export function initCamera(host, topics) {
         if (visible()) drawDepth(message);
       },
       points(message) {
+        if (!showBox.checked) return;
         cloud.received = performance.now();
         cloud.frames += 1;
         state.last.points = message;
         points.pane.style.display = '';
         if (visible() && !dragging && parseCloud(message)) drawCloud();
       },
-      redraw() {  // opening the tab draws the latest frames right away
-        if (state.last.color) drawColor(state.last.color);
-        if (state.last.depth) drawDepth(state.last.depth);
-        if (state.last.points && pointsOn() && parseCloud(state.last.points)) drawCloud();
-      },
+      redraw,
+    };
+    function redraw() {  // opening the tab draws the latest frames right away
+      if (!showBox.checked) return;
+      if (state.last.color) drawColor(state.last.color);
+      if (state.last.depth) drawDepth(state.last.depth);
+      if (state.last.points && pointsOn() && parseCloud(state.last.points)) drawCloud();
+    }
+    return {
+      ...setApi,
       tick() {
         points.pane.style.display = pointsOn() ? '' : 'none';  // turning pointcloud off closes the pane
         rateStat.textContent = `color ${fpsText(state.colorFrames)} · depth ${fpsText(state.depthFrames)} · points ${fpsText(cloud.frames)}`;
         state.colorFrames = 0, state.depthFrames = 0, cloud.frames = 0;
         const now = performance.now();
         const set = (text, level) => { linkStat.textContent = text; linkStat.className = `stat ${level}`; };
-        if (!state.lastColor && !state.lastDepth) set('no camera messages', 'warn');
+        if (!showBox.checked) set('숨김 (구독 끊음)', 'warn');
+        else if (!state.lastColor && !state.lastDepth) set('no camera messages', 'warn');
         else if (now - Math.max(state.lastColor, state.lastDepth) > 2500) set('stalled', 'bad');
         else set('streaming', 'ok');
       },
@@ -392,11 +412,12 @@ export function initCamera(host, topics) {
       if (!camSets.has(origin)) camSets.set(origin, makeSet(origin));
       sets.append(camSets.get(origin).block);  // 이름 차례로 다시 놓는다
     }
-    if (!want.length) sets.replaceChildren(element('div', 'rs-camera-empty', senders.size ? '보일 App 을 위 줄에서 고른다' : 'no camera messages'));
+    if (!want.length) sets.replaceChildren(element('div', 'rs-camera-empty', senders.size ? '대상 (헤더) 이 카메라를 보내지 않는다' : 'no camera messages'));
     else sets.querySelector(':scope > .rs-camera-empty')?.remove();
     renderApps();
     if (visible()) for (const set of camSets.values()) set.redraw();
   }
+  window.addEventListener('robot-targets', syncSets);  // 헤더에서 대상 · ★ 을 바꾸면 따라간다
   const route = (handler) => (message, origin = '') => {
     if (!senders.has(origin)) { senders.add(origin); syncSets(); }
     const set = camSets.get(origin);

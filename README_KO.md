@@ -246,7 +246,7 @@ web plugin 은 **Camera** 탭도 더합니다: color, depth (`DepthProcessorNode
 | 뷰어 | 라이브러리 (`viz/`) | 뷰어 main 에서 등록 | Plugin id |
 |---|---|---|---|
 | Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
-| 터미널 | `realsense_srf::viz_tui` (`viz/tui/realsense_srf_tui_plugin.hpp`) | `realsense_srf::viz::register_tui_plugin(registry);` | `realsense` (tab "RealSense") |
+| 터미널 | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (메인 메뉴 → "RealSense" 화면) |
 | 웹 | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (panel "RealSense") |
 
 각 `register_*_plugin` 은 상태 이름을 선택 인자로 받습니다 — node 의 `diagnostics_name` 이며 기본값은 `"RealSense D435"` 입니다 (웹용은 `RealSenseWebOptions{status_name, depth_processor, processed_topic}` 를 받습니다). 웹 플러그인은 `srf_viz::web::VizWebPlugin` 입니다: `configure()` 가 이 저장소의 `viz/web/www` (`plugins/realsense.js` 가 들어 있음)를 gateway 의 정적 폴더에 추가하므로, 앱에 JS 를 복사할 필요가 없습니다.
