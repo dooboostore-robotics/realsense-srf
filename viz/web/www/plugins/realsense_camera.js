@@ -117,7 +117,7 @@ export function initCamera(host, topics) {
   particleLabel.title = 'Draw every other depth pixel (2x2) — easier to read holes';
   particleLabel.append(particles, document.createTextNode(' particles'));
   const apps = element('div', 'rs-camera-apps');
-  toolbar.append(element('div', 'title', topics.title), apps, colorStat, depthStat, pointsStat, particleLabel);
+  toolbar.append(element('div', 'title', topics.title), apps, particleLabel);  // 구독은 창마다 (Color · Depth · Point Cloud 머리의 체크)
   const sets = element('div', 'rs-camera-sets');
   root.append(toolbar, sets);
   view.panel.append(root);
@@ -130,7 +130,7 @@ export function initCamera(host, topics) {
     const targets = host.targets?.() || [];
     const reference = host.reference?.() || host.focusRobot?.();
     if (!targets.length) return [...senders].sort().slice(0, 1);
-    return targets.filter((origin) => senders.has(origin)).sort((a, b) => (b === reference) - (a === reference) || a.localeCompare(b));
+    return [...targets].sort((a, b) => (b === reference) - (a === reference) || a.localeCompare(b));
   };
   let appsSignature = '';
   const renderApps = () => {  // 위 줄: 무엇을 보이는지만 (고르기는 헤더)
@@ -147,8 +147,21 @@ export function initCamera(host, topics) {
   const legendRaw = `depth: 0.2 m (blue) → 3.0 m (red) · raw depth sensor view (${topics.depth})`;
   const legendAligned = `depth: 0.2 m (blue) → 3.0 m (red) · processed depth aligned to color (${topics.process})`;
   const camSets = new Map();  // 꼬리표 → 한 벌
+  // App 마다 끄기 (topic/unsubscribe + app) 는 게이트웨이에서 거르기만 한다 — Wi-Fi 를 아끼려면 어느 창도 안 받는 토픽은 통째로 끊는다
+  const globalOn = {};
+  function syncGlobal() {
+    for (const [key, names] of [['color', [topics.color]], ['depth', [topics.depth, topics.process]], ['points', [topics.points]]]) {
+      const on = [...camSets.values()].some((set) => set.wants(key));
+      if (globalOn[key] === on || on) { globalOn[key] = on; continue; }  // 켜기는 App 단위 subscribe 가 이미 했다
+      globalOn[key] = false;
+      for (const name of names) host.rpc('topic/unsubscribe', { name }).catch(() => {});
+    }
+  }
+  new MutationObserver(() => { for (const set of camSets.values()) set.applySubs(); }).observe(view.panel, { attributes: true, attributeFilter: ['class'] });  // 탭이 보이고 숨을 때 구독을 켜고 끈다
   // 벌 머리의 체크 = 이 로봇 카메라 보기. 끄면 한 줄로 접고 그 App 의 카메라 토픽 구독도 끊는다 (영상이 무겁다). App 이름으로 기억
   const OFF_KEY = 'srf.cameraOff';
+  const PANES_OFF_KEY = 'srf.cameraPanesOff';  // App 이름 → 끈 창 (color · depth · points)
+  const panesOff = (() => { try { return JSON.parse(localStorage.getItem(PANES_OFF_KEY) || '{}'); } catch { return {}; } })();
   const camerasOff = new Set((() => { try { return JSON.parse(localStorage.getItem(OFF_KEY) || '[]'); } catch { return []; } })());
   const cameraTopics = [topics.color, topics.depth, topics.process, topics.points];
   const subscribeApp = (name, on) => {
@@ -178,16 +191,43 @@ export function initCamera(host, topics) {
     showBox.addEventListener('change', () => {
       if (showBox.checked) camerasOff.delete(appName); else camerasOff.add(appName);
       try { localStorage.setItem(OFF_KEY, JSON.stringify([...camerasOff])); } catch { /* 이번만 */ }
-      subscribeApp(appName, showBox.checked);
+      applySubs();
       applyShown();
       if (showBox.checked) redraw();
     });
     applyShown();
-    if (!showBox.checked) subscribeApp(appName, false);
     const color = makePane(grid, 'Color', `color: ${topics.color}`);
     const depth = makePane(grid, 'Depth', legendRaw);
     const points = makePane(grid, 'Point Cloud', `${topics.points} · left drag orbit · right / shift drag pan · wheel zoom · double click = reset view`);
-    points.pane.style.display = 'none';  // shown once clouds arrive
+    // 창마다 구독 체크 (이 App 의 그 토픽만 게이트웨이에서 받는다/끊는다). 탭이 안 보이거나 위 로봇 체크를 끄면 다 끊는다 — 영상은 Wi-Fi 로 무겁다
+    const paneTopics = [[color, 'color', [topics.color]], [depth, 'depth', [topics.depth, topics.process]], [points, 'points', [topics.points]]];
+    const paneBoxes = {};
+    for (const [target, key, names] of paneTopics) {
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = !(panesOff[appName] || []).includes(key);
+      box.title = `구독 — ${names.join(' · ')} (끄면 이 App 것은 안 받는다)`;
+      box.addEventListener('change', () => {
+        const off = new Set(panesOff[appName] || []);
+        if (box.checked) off.delete(key); else off.add(key);
+        panesOff[appName] = [...off];
+        try { localStorage.setItem(PANES_OFF_KEY, JSON.stringify(panesOff)); } catch { /* 이번만 */ }
+        applySubs();
+      });
+      target.head.prepend(box);
+      paneBoxes[key] = box;
+    }
+    const subscribed = {};
+    function applySubs() {
+      for (const [, key, names] of paneTopics) {
+        const on = visible() && showBox.checked && paneBoxes[key].checked;
+        if (subscribed[key] === on) continue;
+        subscribed[key] = on;
+        for (const name of names) host.rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name, app: appName }).catch(() => {});
+      }
+      syncGlobal();
+    }
+    setTimeout(applySubs, 0);
     const state = { colorFrames: 0, depthFrames: 0, lastColor: 0, lastDepth: 0, lastAligned: 0, pending: {}, last: {} };
 
     const sizeInfo = (target, w, h, bytes) => {
@@ -386,12 +426,13 @@ export function initCamera(host, topics) {
       if (!showBox.checked) return;
       if (state.last.color) drawColor(state.last.color);
       if (state.last.depth) drawDepth(state.last.depth);
-      if (state.last.points && pointsOn() && parseCloud(state.last.points)) drawCloud();
+      if (state.last.points && parseCloud(state.last.points)) drawCloud();
     }
     return {
       ...setApi,
+      applySubs,
+      wants: (key) => subscribed[key] === true,
       tick() {
-        points.pane.style.display = pointsOn() ? '' : 'none';  // turning pointcloud off closes the pane
         rateStat.textContent = `color ${fpsText(state.colorFrames)} · depth ${fpsText(state.depthFrames)} · points ${fpsText(cloud.frames)}`;
         state.colorFrames = 0, state.depthFrames = 0, cloud.frames = 0;
         const now = performance.now();
