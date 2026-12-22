@@ -11,6 +11,15 @@ if(TARGET srf_simulator::render AND TARGET realsense_srf::realsense_srf AND NOT 
   target_compile_features(realsense_srf_sim PUBLIC cxx_std_20)
 endif()
 
+if(REALSENSE_SRF_BUILD_TESTS AND TARGET realsense_srf_sim AND NOT TARGET realsense_srf_sim_tests)
+  get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)
+  add_executable(realsense_srf_sim_tests tests/test_depth_model.cpp ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
+  target_include_directories(realsense_srf_sim_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests)
+  target_link_libraries(realsense_srf_sim_tests PRIVATE realsense_srf::sim)
+  target_compile_options(realsense_srf_sim_tests PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME realsense_srf_sim_tests COMMAND realsense_srf_sim_tests)
+endif()
+
 if(TARGET realsense_srf_sim AND TARGET srf_simulator::scene AND NOT TARGET realsense_srf_sim_qt)
   add_library(realsense_srf_sim_qt STATIC qt/realsense_sim_panel.cpp qt/realsense_sim_panel.hpp)
   add_library(realsense_srf::sim_qt ALIAS realsense_srf_sim_qt)

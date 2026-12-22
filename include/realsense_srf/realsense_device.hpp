@@ -24,11 +24,16 @@ class RealSenseDevice final : public RealSenseCamera {
     int color_width = 320;
     int color_height = 240;
     int fps = 15;
+    // "jpeg", or "rgb8": every pixel as the camera gave it, for lossless recordings (848x480 at 30 fps = 37 MB/s)
+    std::string color_encoding = "jpeg";
     int jpeg_quality = 70;
     int color_decimation = 1;  // JPEG at 320x240 as-is
     int depth_decimation = 4;  // 640x480 -> 160x120 16UC1
     bool enable_color = true;
     bool enable_depth = true;
+    // Like ROS rgb_camera.auto_exposure_priority: true lets the color stream drop below fps for a longer exposure in dim light
+    // (30 → 15 · 10 · 7.5 — the point cloud, paired with color, drops with it). false keeps fps, the image gets darker.
+    bool auto_exposure_priority = true;
     // Empty = first device. Set only when several are connected.
     std::string serial;
   };
@@ -49,6 +54,13 @@ class RealSenseDevice final : public RealSenseCamera {
   [[nodiscard]] std::optional<RealSenseImage> take_color() override;
   [[nodiscard]] std::optional<RealSenseImage> take_depth() override;
   [[nodiscard]] RealSenseStats stats() const override;
+
+  // Fields of view of the running streams from the unit's own calibration (deg; 0 = not running). They differ per resolution.
+  struct FieldsOfView {
+    double color_h = 0.0, depth_h = 0.0, depth_v = 0.0;
+  };
+  [[nodiscard]] FieldsOfView fields_of_view() const;
+  [[nodiscard]] std::optional<CameraCalibration> calibration() const override;
 
  private:
   struct Impl;

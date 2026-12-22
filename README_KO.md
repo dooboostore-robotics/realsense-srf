@@ -22,6 +22,7 @@ interface, node, 헬퍼는 librealsense2 없이도 빌드되므로 시뮬레이�
 |---|---|---|---|
 | `camera/color/image_raw` | `Image` (`jpeg`, 또는 `rgb8`/`bgr8`) | `camera_color_optical_frame` | 새 프레임마다 |
 | `camera/depth/image_rect_raw` | `Image` (`16UC1`, mm) | `camera_depth_optical_frame` | 최대 `depth_period` s 마다 |
+| `camera/color/camera_info` · `camera/depth/camera_info` | `CameraInfo` | 그 영상과 같음 | 영상마다, 같은 시각: 그 영상의 렌즈 (장치의 공장 보정값, 없으면 아래 화각). 스위치: `enable_color_info` · `enable_depth_info` |
 | `diagnostics` | `DiagnosticArray` | — | 1 Hz: 시리얼 번호, 펌웨어, 프레임 수, fps, 프레임 경과 시간, topic |
 
 이미지에는 촬영 시각이 들어 있어서 (시스템 시간. 카메라가 제공하면 librealsense global time) 그 순간의 TF 와 맞춰 볼 수 있습니다. 모든 이름은 `RealSenseSensor` 생성자 인자입니다.
@@ -65,13 +66,13 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 
 ### 1. 준비물
 
-CMake 3.25 이상, C++20 컴파일러, git, zlib (srf-engine 용), libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) 는 선택입니다: 실제 카메라 device (`realsense_srf::device`) 만 이것이 필요하고, 없어도 node, depth 처리, 테스트를 포함한 나머지는 모두 빌드됩니다.
+CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd (srf-engine 용), libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) 는 선택입니다: 실제 카메라 device (`realsense_srf::device`) 만 이것이 필요하고, 없어도 node, depth 처리, 테스트를 포함한 나머지는 모두 빌드됩니다.
 
 **macOS** — Xcode Command Line Tools (컴파일러, git, zlib) 와 [Homebrew](https://brew.sh):
 
 ```bash
 xcode-select --install
-brew install cmake jpeg-turbo
+brew install cmake zstd jpeg-turbo
 ```
 
 선택, 실제 D435 용: `brew install librealsense`.
@@ -79,7 +80,7 @@ brew install cmake jpeg-turbo
 **Ubuntu 24.04 / 26.04**:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libjpeg-dev
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libzstd-dev libjpeg-dev
 ```
 
 선택, 실제 D435 용: Intel apt 저장소의 `librealsense2-dev` — [librealsense Linux 설치 가이드](https://github.com/IntelRealSense/librealsense/blob/master/doc/distribution_linux.md) 참고. 아래 단계는 이것 없이 실행했습니다.
@@ -192,9 +193,11 @@ context.sensors().start();
 | `period` | `1/30` s — 새 프레임을 가져오는 간격 |
 | `depth_period` | `0.2` s — depth publish 간격 |
 | `enable_color` / `enable_depth` | `true` — 끈 stream 은 가져오지도 발행하지도 않음 (실행 중 변경) |
+| `enable_color_info` / `enable_depth_info` | `true` — 영상 옆의 `camera_info` (실행 중 변경) |
 | `pointcloud` | `false` — 색 입힌 point cloud 발행 (실행 중 변경) |
 | `pointcloud_topic` | `camera/depth/color/points` |
 | `mask_shadow` | `0.0` — 로봇 가림 영역 왼쪽으로 더 가릴 폭 (컬러 영상 폭 비율). 가까운 그리퍼의 D435 스테레오 그림자가 가끔 너무 가까운 깊이로 잘못 재진다 (실행 중 변경) |
+| `pointcloud.allow_no_texture_points` | `false` — ROS realsense2_camera 와 같습니다: `true` 면 color 영상 밖의 depth 점 (depth 는 90°, color 는 70° 를 봅니다) 도 rgb 0 으로 남깁니다. 받는 쪽은 그 rgb 를 검정으로 읽으면 안 됩니다 (실행 중 변경) |
 | `pointcloud_period` | `0.0` s — 구름 사이 최소 간격 (0 = 뎁스 장마다). 한 장의 해상도는 그대로 (실행 중 변경) |
 | `color_hfov_deg` / `depth_hfov_deg` / `depth_vfov_deg` | `70.36` / `89.90` / `58.63` — point cloud 의 카메라 모델 (1 < 값 < 179) |
 
@@ -214,6 +217,7 @@ context.sensors().start();
 | `width`, `height` | `640`, `480` | depth 스트림 크기. |
 | `color_width`, `color_height` | `320`, `240` | color 스트림 크기 (publish 크기 그대로 촬영. 추가 리사이즈 없음). |
 | `fps` | `15` | 두 스트림 공통 주기. |
+| `color_encoding` | `jpeg` | `jpeg`, 또는 `rgb8`: 카메라가 준 색 그대로, 손실 없는 기록용 (848×480 · 30 fps = 37 MB/s). |
 | `jpeg_quality` | `70` | color JPEG 품질. |
 | `color_decimation` | `1` | 추가 color decimation 배수. |
 | `depth_decimation` | `4` | depth decimation 배수 (640×480 → 160×120). |
@@ -263,6 +267,20 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 ## 시뮬레이터
 
 렌더러로 `realsense_srf::RealSenseCamera` 를 구현하고 (`RealSenseImage` 에 JPEG/RGB color 와 16UC1 depth 를 채우고, `stamp` 를 렌더 시각으로 설정), 그 참조를 같은 `RealSenseNode` 에 넘기세요 (`RealSenseNode node(context, my_sim_camera);` — 빌려 쓰는 것이지 소유하지 않음). `align_depth.hpp` 와 `stereo_shadow` 는 시뮬레이션 depth 를 D435 의 depth 처럼 보이게 만드는 데 도움이 됩니다.
+
+`sim/` 에 srf-simulator 용으로 그런 카메라가 있습니다 (`realsense_srf::sim::SimulatedRealSense`). D435 의 depth 잡음은 손에 든 실물 D435 (848×480 을 2 로 솎음, 2026-12-22 녹화) 로 잰 값이고 `DepthModel::d435()` 에 있습니다. 필드를 0 으로 두면 그 효과가 꺼집니다:
+
+| 필드 | 값 | 뜻 |
+|---|---|---|
+| `depth_sigma`, `noise_range` | 1 m 에서 1.7 mm, 2.8 m | 잔무늬가 있는 면 (바닥, 책상): σ = `depth_sigma` · z² · (1 + (z / `noise_range`)²), 1 m 에서 2 mm, 2 m 10 mm. 다음 줄 값을 넘지 않습니다 |
+| `plain_sigma` | 1 m 에서 9.5 mm | 잔무늬가 없는 면 (칠한 벽): σ = `plain_sigma` · z², 2 m 에서 38 mm, 4 m 0.15 m. 어느 쪽인지는 렌더한 영상에서 읽습니다 |
+| `correlation_width`, `correlation_height` | 21 × 15 px | 이웃 화소가 같은 오차를 나눠 가져, 가까운 점끼리 평균 내도 사라지지 않습니다 |
+| `disparity_step` | 1/32 px | depth 가 계단으로 나옵니다 (4 m 에서 2.4 cm) |
+| `edge_band`, `flying_ratio` | 3 px, 0.02 | depth 경계 옆의 값 없는 띠. 그중 조금만 사이 값을 갖습니다 |
+| `hole_ratio` | 0.007 | 평평한 면에 난 작은 구멍의 비율 |
+| `held_ratio`, `held_distance` | 0.2, 5 px | 잡음의 이만큼은 화면이 그만큼 움직일 때까지 장이 바뀌어도 남습니다 |
+
+화소는 폭 848 스트림 기준이고 `depth_width` 에 맞춰 줄어듭니다. `SimulatedRealSenseOptions::exposure` (실내의 실물 D435 는 0.03 s) 는 카메라가 돌 때 color 영상을 번지게 하고, `auto_exposure_target` 은 밝기가 장면을 따라가게 합니다. 둘 다 기본은 꺼짐입니다. `calibration()` 은 영상을 그린 렌즈 그대로를 줍니다. 어두운 면에 구멍이 더 나는 것은 흉내 내지 않습니다.
 
 ## 디렉터리 구조
 

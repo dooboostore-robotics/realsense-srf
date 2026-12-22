@@ -66,6 +66,8 @@ std::vector<std::uint8_t> mask_image(int width, int height, const std::vector<Po
 
 // Pinhole intrinsics from fields of view (principal point at the image center); vfov_deg <= 0 → fy = fx.
 CameraIntrinsics pinhole(int width, int height, double hfov_deg, double vfov_deg);
+// The same lens for an image of another size (decimated depth, resized colour)
+CameraIntrinsics scaled(const CameraIntrinsics& k, int width, int height);
 
 // 16UC1 Image → width x height mm values (row-major). Empty when the image is not 16UC1 or too short.
 std::vector<std::uint16_t> depth_mm_of(const srf_engine::msgs::Image& image);

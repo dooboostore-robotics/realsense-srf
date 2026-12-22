@@ -1,5 +1,8 @@
 #include "realsense_srf/sim/simulated_realsense.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -21,6 +24,22 @@ SimulatedRealSense::SimulatedRealSense(SimulatedRealSenseOptions options)
   options_.width = std::max<std::uint32_t>(32, options_.width);
   options_.height = std::max<std::uint32_t>(24, options_.height);
   for (const auto& link : options_.hidden_links) robot_mesh_->hide_link(link);
+  {
+    srender::Camera color;
+    color.width = static_cast<int>(options_.width), color.height = static_cast<int>(options_.height);
+    set_intrinsics(color, options_.model.color);
+    const auto depth = depth_camera(options_.model, {});
+    const auto color_from_depth = robot_mesh_->link_pose(options_.color_link, {}, {}).inverse() * robot_mesh_->link_pose(options_.depth_link, {}, {});
+    calibration_ = {{depth.width, depth.height, depth.fx, depth.fy, depth.cx, depth.cy}, {color.width, color.height, color.fx, color.fy, color.cx, color.cy}, {}};
+    for (int i = 0; i < 9; ++i) calibration_.color_from_depth.r[i] = color_from_depth.r[static_cast<std::size_t>(i / 3)][static_cast<std::size_t>(i % 3)];
+    calibration_.color_from_depth.t[0] = color_from_depth.t.x, calibration_.color_from_depth.t[1] = color_from_depth.t.y, calibration_.color_from_depth.t[2] = color_from_depth.t.z;
+  }
+  if (options_.mount_error_m > 0.0 || options_.mount_error_deg > 0.0) {
+    std::normal_distribution<double> normal;
+    const auto axes = [&](double sigma) { return std::array<double, 3>{normal(rng_) * sigma, normal(rng_) * sigma, normal(rng_) * sigma}; };
+    const auto xyz = axes(options_.mount_error_m);
+    mount_ = srender::Pose::rpy(xyz, axes(options_.mount_error_deg * 3.14159265358979323846 / 180.0));
+  }
 }
 
 SimulatedRealSense::~SimulatedRealSense() {
@@ -82,7 +101,10 @@ void SimulatedRealSense::render(double time) {
   }
   const auto base = camera_mount_->base_pose();
   const auto joints = camera_mount_->joint_positions();
-  const srender::Pose lift = srender::Pose::translation(0.0, 0.0, camera_mount_->base_height());  // flying robots (drone): base_footprint above the floor
+  // Bodies off the floor (drone, hand-held): base_footprint above the floor and tilted about itself
+  const auto [roll, pitch] = camera_mount_->base_tilt();
+  const srender::Pose level = srender::Pose::rpy({base.x, base.y, 0.0}, {0.0, 0.0, base.theta});
+  const srender::Pose lift = srender::Pose::translation(0.0, 0.0, camera_mount_->base_height()) * level * srender::Pose::rpy({0.0, 0.0, 0.0}, {roll, pitch, 0.0}) * level.inverse();
   const std::size_t robot_begin = instances_.size();
   robot_mesh_->add_instances(base, joints, instances_);
   for (std::size_t i = robot_begin; i < instances_.size(); ++i) instances_[i].pose = lift * instances_[i].pose;
@@ -113,6 +135,34 @@ void SimulatedRealSense::render(double time) {
   job_cv_.notify_one();
 }
 
+void SimulatedRealSense::expose(srender::Frame& frame, const srender::Camera& camera, double stamp) {
+  const double dt = exposed_pose_ ? stamp - exposed_at_ : 0.0;
+  if (dt > 0.0 && options_.exposure > 0.0) {
+    const auto turned = exposed_pose_->inverse() * camera.world_from_optical;  // small: the off-diagonals are the turn about x and y
+    const double du = turned.r[0][2] / dt * options_.exposure * camera.fx, dv = turned.r[1][2] / dt * options_.exposure * camera.fy;
+    if (const int half = static_cast<int>(std::lround(std::hypot(du, dv) / 2.0)); half > 0) {
+      const auto sharp = frame.rgb;
+      for (int v = 0; v < frame.height; ++v)
+        for (int u = 0; u < frame.width; ++u) {
+          int sum[3] = {0, 0, 0};
+          for (int k = -half; k <= half; ++k) {
+            const int x = std::clamp(u + static_cast<int>(std::lround(du * k / (2.0 * half))), 0, frame.width - 1), y = std::clamp(v + static_cast<int>(std::lround(dv * k / (2.0 * half))), 0, frame.height - 1);
+            for (int c = 0; c < 3; ++c) sum[c] += sharp[static_cast<std::size_t>((y * frame.width + x) * 3 + c)];
+          }
+          for (int c = 0; c < 3; ++c) frame.rgb[static_cast<std::size_t>((v * frame.width + u) * 3 + c)] = static_cast<std::uint8_t>(sum[c] / (2 * half + 1));
+        }
+    }
+  }
+  if (options_.auto_exposure_target > 0.0 && !frame.rgb.empty()) {
+    double mean = 0.0;
+    for (const auto value : frame.rgb) mean += value;
+    const double wanted = std::clamp(options_.auto_exposure_target / std::max(1.0, mean / static_cast<double>(frame.rgb.size())), 0.5, 2.0);
+    gain_ = exposed_pose_ ? gain_ + (wanted - gain_) * (1.0 - std::exp(-std::max(0.0, dt) / 0.3)) : wanted;
+    for (auto& value : frame.rgb) value = static_cast<std::uint8_t>(std::min(255.0, value * gain_));
+  }
+  exposed_pose_ = camera.world_from_optical, exposed_at_ = stamp;
+}
+
 void SimulatedRealSense::worker_loop() {
   srender::Frame frame;
   while (true) {
@@ -125,7 +175,9 @@ void SimulatedRealSense::worker_loop() {
       job_.reset();
     }
     const auto t0 = Clock::now();
+    job.camera.cx += 0.5, job.camera.cy += 0.5;  // pixel centres: as in render_depth
     const std::string backend = srender::render_camera(job.camera, job.instances, job.lighting, frame, job.options);
+    expose(frame, job.camera, job.stamp);
     RealSenseImage color;
     color.width = options_.width;
     color.height = options_.height;
@@ -133,7 +185,7 @@ void SimulatedRealSense::worker_loop() {
     color.step = options_.width * 3;
     color.data = frame.rgb;
     color.stamp = job.stamp;
-    const auto depth_mm = render_depth(options_.model, job.depth_camera, job.instances, job.lighting, job.options, options_.noisy ? &rng_ : nullptr);
+    const auto depth_mm = render_depth(options_.model, job.depth_camera, job.instances, job.lighting, job.options, options_.noisy ? &rng_ : nullptr, &held_noise_);
     RealSenseImage depth;
     depth.width = static_cast<std::uint32_t>(options_.model.depth_width);
     depth.height = static_cast<std::uint32_t>(options_.model.depth_height);
@@ -213,9 +265,14 @@ RealSenseStats SimulatedRealSense::stats() const {
 }
 
 std::string SimulatedRealSense::noise_summary() const {
-  if (!options_.noisy) return "off";
-  char buffer[128];
-  std::snprintf(buffer, sizeof(buffer), "depth sigma=%.1fmm %ux%u@%.0fHz", options_.model.depth_sigma * 1000.0, options_.width, options_.height, options_.rate_hz);
+  const DepthModel& m = options_.model;
+  char buffer[320];
+  std::snprintf(buffer, sizeof(buffer), "mount_error=%.1fmm/%.2fdeg", options_.mount_error_m * 1000.0, options_.mount_error_deg);
+  const std::string mount = buffer;  // applies without noise too
+  if (!options_.noisy) return "off " + mount;
+  std::snprintf(buffer, sizeof(buffer), "depth sigma=%.1fmm correlation=%dx%dpx disparity_step=%.4fpx edge_band=%dpx flying=%.2f holes=%.4f %s %ux%u@%.0fHz",
+                m.depth_sigma * 1000.0, m.correlation_width, m.correlation_height, m.disparity_step, m.edge_band, m.flying_ratio, m.hole_ratio,
+                mount.c_str(), options_.width, options_.height, options_.rate_hz);
   return buffer;
 }
 

@@ -154,6 +154,11 @@ std::vector<std::uint8_t> mask_image(int width, int height, const std::vector<Po
   return out;
 }
 
+CameraIntrinsics scaled(const CameraIntrinsics& k, int width, int height) {
+  const double sx = static_cast<double>(width) / k.width, sy = static_cast<double>(height) / k.height;
+  return {width, height, k.fx * sx, k.fy * sy, (k.cx + 0.5) * sx - 0.5, (k.cy + 0.5) * sy - 0.5};  // pixel centres are at whole numbers
+}
+
 CameraIntrinsics pinhole(int width, int height, double hfov_deg, double vfov_deg) {
   CameraIntrinsics k;
   k.width = width, k.height = height;

@@ -9,11 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Name remapping (`Context::Options::remappings` of srf-engine) also covers the topics the sensor publishes: color, depth and diagnostics. The point cloud keeps working when color or depth is renamed.
 - The node headers end in `_node` like their classes: `realsense_srf/nodes/realsense.hpp` → `realsense_node.hpp`, `nodes/depth_processor.hpp` → `depth_processor_node.hpp` (`RealSenseNode`, `DepthProcessorNode` unchanged).
 - Follows the renamed engine and viewer libraries: `srf_engine::` / `srf_engine::srf_engine`, viewer plugins on `srf_viz::qt`, `srf_viz::tui` and `srf_viz::web` (ROS-style: repo name = include folder = namespace = CMake target). Wire, topic, service and action names are unchanged.
 
 ### Added
 
+- `RealSenseDevice::Options::color_encoding`: `"rgb8"` hands out the color as the camera gave it, for lossless recordings. The default stays `"jpeg"`.
+
+### Fixed
+
+- `RealSenseDevice` always holds the newest frame. An untaken one used to stay, so the first image after switching `enable_color` / `enable_depth` back on (or after creating the node later than `start()`) showed an old scene.
+
+### Added
+
+- `RealSenseNode` publishes `camera/color/camera_info` and `camera/depth/camera_info` (`sensor_msgs/CameraInfo`) with every image: the unit's factory calibration, or the fields of view without one. Off with `enable_color_info` / `enable_depth_info`.
+- `pointcloud.allow_no_texture_points` of `RealSenseNode` (default `false`, name and meaning of ROS realsense2_camera): keeps the depth points outside the color image, with rgb 0.
+- Simulated RealSense: `calibration()` with the lenses it draws with (the ideal pinhole put its color 0.7° beside the shapes), `exposure` (motion blur) and `auto_exposure_target`, both off by default.
+- The point cloud uses the unit's factory calibration (`RealSenseCamera::calibration()`): lens centers and the depth → color pose instead of an ideal pinhole. On the measured D435 colors sat 1.2° (4 cm at 2 m) beside their shapes, and RGB-D odometry turned by 5–19° over 60–100 m.
+- Simulated RealSense: D435 depth noise measured on a real hand-held D435 (values in README "Simulator") — noise added to the disparity, about three times larger on surfaces without fine texture (`plain_sigma`), growing faster than z² beyond `noise_range` elsewhere, partly staying while the camera is still (`held_ratio`), and smooth over a matching window (averaging nearby points no longer removes it), 1/32 px disparity steps, a band of holes and flying pixels at depth edges, a few holes; each a `DepthModel` field in pixels of the 848-wide stream, 0 = off (D405: off, not measured). The camera follows the body's roll and pitch (`CameraMount::base_tilt`). `SimulatedRealSenseOptions::mount_error_m` / `mount_error_deg` (default 0) put the real camera off its URDF pose. All of them are in `noise_summary()`.
 - One-step build: when srf-engine is not next to the repo, CMake fetches it from GitHub (`SRF_ENGINE_GIT_TAG`, default `main`); README "Quick start" and FetchContent usage.
 - Depth processing: `realsense_srf::DepthProcessorNode` and the pure functions behind it (`depth_processing.hpp`: `process_depth`, `fit_floor`, `fill_depth_gaps`) — mask the robot's own pixels, range limit, floor-plane fit that corrects the camera pose, body box, gap filling and color alignment, each step a runtime parameter; publishes `…/process`, `…/process/pose`, the corrected camera TF and a diagnostics status. The web RealSense panel gets a toggle per step.
 - Viewer plugins for srf-viz (`viz/`): Qt `realsense_srf::viz_qt`, terminal `realsense_srf::viz_tui` and web `realsense_srf::viz_web` (`plugins/realsense.js`) — the driver's diagnostics status at a glance; built only where the srf-viz targets exist.

@@ -34,12 +34,15 @@ class RealSenseSensor;
 //
 // Parameters (defaults; the topics except pointcloud_topic and the frames are read-only, the rest can be changed at runtime
 // through the parameter services):
-//   color_topic "camera/color/image_raw", depth_topic "camera/depth/image_rect_raw",
-//   color_frame "camera_color_optical_frame", depth_frame "camera_depth_optical_frame",
+//   camera_name "camera" (like ROS realsense2_camera: the prefix of the topic and frame defaults below, so two cameras on one
+//     robot are "front" → front/color/image_raw, front_color_optical_frame …; a topic or frame given explicitly wins),
+//   color_topic "<camera_name>/color/image_raw", depth_topic "<camera_name>/depth/image_rect_raw",
+//   color_frame "<camera_name>_color_optical_frame", depth_frame "<camera_name>_depth_optical_frame",
 //   diagnostics_topic "diagnostics", period 1/30 s (how often new frames are picked up),
 //   depth_period 0.2 s (depth publish interval),
 //   enable_color true, enable_depth true (like ROS realsense2_camera; off = that stream is not published — switch at runtime),
-//   pointcloud false, pointcloud_topic "camera/depth/color/points", pointcloud_period 0 s (at least this long between clouds; 0 = every depth frame),
+//   enable_color_info true, enable_depth_info true: camera_info next to each image (lens of that image: factory calibration, or the fields of view below),
+//   pointcloud false, pointcloud_topic "<camera_name>/depth/color/points", pointcloud_period 0 s (at least this long between clouds; 0 = every depth frame),
 //   mask_shadow 0 (fraction of the color width also hidden left of the robot mask — the stereo shadow, see make_point_cloud),
 //   color_hfov_deg 70.36, depth_hfov_deg 89.90, depth_vfov_deg 58.63 (pinhole with the principal point at the image
 //     center; defaults are a D435 at 640x360, the same as DepthProcessorNode)
@@ -69,7 +72,7 @@ class RealSenseNode final : public srf_engine::Node {
   std::unique_ptr<RealSenseSensor> sensor_;
 
   std::string color_frame_, depth_frame_;
-  srf_engine::Parameter<bool> pointcloud_on_, color_on_, depth_on_;
+  srf_engine::Parameter<bool> pointcloud_on_, color_on_, depth_on_, allow_no_texture_points_;
   srf_engine::Parameter<std::string> pointcloud_topic_;
   srf_engine::Parameter<double> pointcloud_period_;
   srf_engine::Parameter<double> mask_shadow_;

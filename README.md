@@ -22,6 +22,7 @@ The interface, node and helpers build without librealsense2, so a simulator can 
 |---|---|---|---|
 | `camera/color/image_raw` | `Image` (`jpeg`, or `rgb8`/`bgr8`) | `camera_color_optical_frame` | every new frame |
 | `camera/depth/image_rect_raw` | `Image` (`16UC1`, mm) | `camera_depth_optical_frame` | at most every `depth_period` s |
+| `camera/color/camera_info` · `camera/depth/camera_info` | `CameraInfo` | that of the image | with every image, same stamp: the lens of that image (the unit's factory calibration, else the fields of view below). Switch: `enable_color_info` · `enable_depth_info` |
 | `diagnostics` | `DiagnosticArray` | — | 1 Hz: serial, firmware, frame counts, fps, frame age, topics |
 
 Images carry the capture time (system time; librealsense global time when the camera provides it) so they can be matched with TF at that instant. All names are constructor arguments of `RealSenseSensor`.
@@ -54,7 +55,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 | `body_filter` (false), `body_box` ([]) | drop points inside `[x_min, x_max, |y|]` of `base_frame` |
 | `fill_holes` (true), `fill_max_gap_px` (4), `fill_max_depth_diff_m` (0.03) | fill empty runs up to 4 px when both ends are within 3 cm — joins one object's fragments, keeps object-to-floor gaps |
 | `diagnostics_period` (1.0), `data_timeout` (2.0) | diagnostics interval [s]; a processed frame older than this is "stale" |
-| `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | camera model (principal point at the image center; D435 at 640×360) |
+| `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | camera model when the camera has no calibration of its own (simulator): principal point at the image center; D435 at 640×360. A real unit's factory calibration (lens centers, focal lengths, depth → color pose) is used instead |
 | topics and frames | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` (read-only) |
 
 Every step is a node parameter, so it can be switched while running (parameter services, `srf param set`, or the RealSense viewer panel). The node also publishes a `"RealSense depth processing"` diagnostics status. It only reads topics and TF, so it runs the same on the real camera, a simulator stand-in and a played-back bag. The functions behind it (`process_depth`, `fit_floor`, `fill_depth_gaps`) are pure and can be used without the node.
@@ -65,13 +66,13 @@ Copy the blocks in order. Each one was run as written on macOS and on clean Ubun
 
 ### 1. Prerequisites
 
-CMake 3.25 or newer, a C++20 compiler, git, zlib (for srf-engine) and libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) is optional: only the real camera device (`realsense_srf::device`) needs it — without it everything else builds, including the node, the depth processing and the tests.
+CMake 3.25 or newer, a C++20 compiler, git, zlib and zstd (for srf-engine) and libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) is optional: only the real camera device (`realsense_srf::device`) needs it — without it everything else builds, including the node, the depth processing and the tests.
 
 **macOS** — the Xcode Command Line Tools (compiler, git, zlib) and [Homebrew](https://brew.sh):
 
 ```bash
 xcode-select --install
-brew install cmake jpeg-turbo
+brew install cmake zstd jpeg-turbo
 ```
 
 Optional, for a real D435: `brew install librealsense`.
@@ -79,7 +80,7 @@ Optional, for a real D435: `brew install librealsense`.
 **Ubuntu 24.04 / 26.04**:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libjpeg-dev
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libzstd-dev libjpeg-dev
 ```
 
 Optional, for a real D435: `librealsense2-dev` from Intel's apt repository — see the [librealsense Linux install guide](https://github.com/IntelRealSense/librealsense/blob/master/doc/distribution_linux.md). The steps below were run without it.
@@ -192,9 +193,11 @@ That's it: the node publishes the topics above. Override names and rates with sr
 | `period` | `1/30` s — how often new frames are picked up |
 | `depth_period` | `0.2` s — depth publish interval |
 | `enable_color` / `enable_depth` | `true` — a stream that is off is neither taken nor published (changeable) |
+| `enable_color_info` / `enable_depth_info` | `true` — `camera_info` next to each image (changeable) |
 | `pointcloud` | `false` — publish the colored point cloud (changeable) |
 | `pointcloud_topic` | `camera/depth/color/points` |
 | `mask_shadow` | `0.0` — fraction of the color width also hidden left of the robot mask: the D435 stereo shadow of a near gripper, which sometimes gets a wrong too-near depth (changeable) |
+| `pointcloud.allow_no_texture_points` | `false` — as in ROS realsense2_camera: `true` keeps the depth points outside the color image (depth sees 90°, color 70°) with rgb 0. Readers must not take that rgb for black (changeable) |
 | `pointcloud_period` | `0.0` s — at least this long between clouds (0 = every depth frame); each cloud keeps the full depth resolution (changeable) |
 | `color_hfov_deg` / `depth_hfov_deg` / `depth_vfov_deg` | `70.36` / `89.90` / `58.63` — camera model of the point cloud (1 < value < 179) |
 
@@ -214,6 +217,7 @@ With `pointcloud` on, `RealSenseNode` reads its own color and depth topics and p
 | `width`, `height` | `640`, `480` | Depth stream size. |
 | `color_width`, `color_height` | `320`, `240` | Color stream size (captured at publish size; no extra resize). |
 | `fps` | `15` | Stream rate for both. |
+| `color_encoding` | `jpeg` | `jpeg`, or `rgb8`: the color as the camera gave it, for lossless recordings (848×480 at 30 fps = 37 MB/s). |
 | `jpeg_quality` | `70` | Color JPEG quality. |
 | `color_decimation` | `1` | Extra color decimation factor. |
 | `depth_decimation` | `4` | Depth decimation factor (640×480 → 160×120). |
@@ -263,6 +267,20 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which b
 ## Simulator
 
 Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand a reference to the same `RealSenseNode` (`RealSenseNode node(context, my_sim_camera);` — borrowed, not owned). `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
+
+`sim/` has such a camera for srf-simulator (`realsense_srf::sim::SimulatedRealSense`). Its D435 depth noise is measured on a real hand-held D435 (848×480 decimated by 2, recordings of 2026-12-22) and lives in `DepthModel::d435()`; each field can be set to 0 to switch that effect off:
+
+| Field | Value | Meaning |
+|---|---|---|
+| `depth_sigma`, `noise_range` | 1.7 mm at 1 m, 2.8 m | surfaces with fine texture (floors, desks): σ = `depth_sigma` · z² · (1 + (z / `noise_range`)²), 2 mm at 1 m, 10 mm at 2 m, never above the next row |
+| `plain_sigma` | 9.5 mm at 1 m | surfaces without it (painted walls): σ = `plain_sigma` · z², 38 mm at 2 m, 0.15 m at 4 m. Which one applies is read from the rendered image |
+| `correlation_width`, `correlation_height` | 21 × 15 px | neighbouring pixels share the error, so averaging nearby points does not remove it |
+| `disparity_step` | 1/32 px | depth comes in steps (2.4 cm at 4 m) |
+| `edge_band`, `flying_ratio` | 3 px, 0.02 | pixels without depth next to a depth edge; few of them get a depth in between |
+| `hole_ratio` | 0.007 | share of small holes on plain surfaces |
+| `held_ratio`, `held_distance` | 0.2, 5 px | this share of the noise stays from frame to frame until the image has moved that far |
+
+Pixels are those of the 848-wide stream and scale with `depth_width`. `SimulatedRealSenseOptions::exposure` (0.03 s on a real D435 indoors) smears the color image while the camera turns and `auto_exposure_target` lets its brightness follow the scene; both are off by default. `calibration()` gives the lenses the images are drawn with. More holes on dark surfaces are not simulated.
 
 ## Layout
 

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "realsense_srf/align_depth.hpp"
 #include "srf_engine/hardware/hardware.hpp"
 
 namespace realsense_srf {
@@ -31,6 +32,7 @@ struct RealSenseStats {
   std::string serial;
   std::string firmware;
   std::string product;
+  std::string usb;  // link of the real device, e.g. "3.2" or "2.1" (a long or USB 2 cable: depth may not arrive); empty = unknown
 };
 
 // Device interface shared by the real RealSenseDevice and the simulator's SimulatorRealSense.
@@ -43,6 +45,9 @@ class RealSenseCamera : public srf_engine::hardware::Hardware {
   [[nodiscard]] virtual std::optional<RealSenseImage> take_color() = 0;
   [[nodiscard]] virtual std::optional<RealSenseImage> take_depth() = 0;
   [[nodiscard]] virtual RealSenseStats stats() const = 0;
+  // The unit's own calibration, nullopt = none (simulator) or not running: then fields of view and TF are used.
+  // An ideal pinhole put the colour of a real D435 1.2° beside its shape: 4 cm at 2 m, and the SLAM heading drifted by 18° over 100 m.
+  [[nodiscard]] virtual std::optional<CameraCalibration> calibration() const { return std::nullopt; }
 };
 
 }  // namespace realsense_srf

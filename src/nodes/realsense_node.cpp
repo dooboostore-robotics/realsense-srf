@@ -39,6 +39,25 @@ std::vector<std::uint8_t> rgb_of(const srf_engine::msgs::Image& image, int& widt
   return rgb;
 }
 
+// ROS image_transport: camera_info sits next to the image topic
+std::string info_topic(const std::string& image_topic) {
+  const auto slash = image_topic.rfind('/');
+  return (slash == std::string::npos ? std::string() : image_topic.substr(0, slash + 1)) + "camera_info";
+}
+
+srf_engine::msgs::CameraInfo camera_info(const srf_engine::msgs::Image& image, const CameraIntrinsics& k, const LensDistortion& distortion) {
+  srf_engine::msgs::CameraInfo info;
+  info.header = image.header, info.height = image.height, info.width = image.width;
+  // librealsense "Inverse Brown Conrady" maps the other way round: with non-zero coefficients it must not be read as plumb_bob
+  const bool inverse = distortion.model == "Inverse Brown Conrady" && std::any_of(std::begin(distortion.coeffs), std::end(distortion.coeffs), [](double c) { return c != 0.0; });
+  info.distortion_model = inverse ? "inverse_brown_conrady" : "plumb_bob";
+  info.d.assign(std::begin(distortion.coeffs), std::end(distortion.coeffs));
+  info.k = {k.fx, 0, k.cx, 0, k.fy, k.cy, 0, 0, 1};
+  info.r = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  info.p = {k.fx, 0, k.cx, 0, 0, k.fy, k.cy, 0, 0, 0, 1, 0};
+  return info;
+}
+
 }  // namespace
 
 RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseCamera> camera, std::string name,
@@ -52,10 +71,12 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
     : Node(context, std::move(name), std::move(parameters)), camera_(camera) {
   // 토픽 · 프레임은 켤 때 센서와 구독에 박혀 읽기 전용 (ROS 2 read_only). pointcloud_topic 은 발행 때마다 읽어 그대로 둔다
   const srf_engine::msgs::rcl_interfaces::ParameterDescriptor read_only{.read_only = true};
-  const std::string color_topic = declare_parameter<std::string>("color_topic", "camera/color/image_raw", read_only);
-  const std::string depth_topic = declare_parameter<std::string>("depth_topic", "camera/depth/image_rect_raw", read_only);
-  color_frame_ = declare_parameter<std::string>("color_frame", "camera_color_optical_frame", read_only);
-  depth_frame_ = declare_parameter<std::string>("depth_frame", "camera_depth_optical_frame", read_only);
+  // camera_name (ROS realsense2_camera): 카메라 여럿을 한 로봇에 달 때 토픽 · 프레임 기본값의 앞머리 — 하나하나 적으면 그것이 이긴다
+  const std::string camera_name = declare_parameter<std::string>("camera_name", "camera", read_only);
+  const std::string color_topic = declare_parameter<std::string>("color_topic", camera_name + "/color/image_raw", read_only);
+  const std::string depth_topic = declare_parameter<std::string>("depth_topic", camera_name + "/depth/image_rect_raw", read_only);
+  color_frame_ = declare_parameter<std::string>("color_frame", camera_name + "_color_optical_frame", read_only);
+  depth_frame_ = declare_parameter<std::string>("depth_frame", camera_name + "_depth_optical_frame", read_only);
   const std::string diagnostics_topic = declare_parameter<std::string>("diagnostics_topic", "diagnostics", read_only);
   // 바꾸면 센서를 그 주기로 다시 등록 (RealSenseSensor 는 start/stop 이 없어 카메라는 그대로 돈다)
   const double period = declare_parameter<double>("period", 1.0 / 30.0, positive, [this](const double& value) {
@@ -69,8 +90,9 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
   color_on_ = declare_parameter<bool>("enable_color", true);
   depth_on_ = declare_parameter<bool>("enable_depth", true);
   pointcloud_on_ = declare_parameter<bool>("pointcloud", false);
-  pointcloud_topic_ = declare_parameter<std::string>("pointcloud_topic", "camera/depth/color/points");
+  pointcloud_topic_ = declare_parameter<std::string>("pointcloud_topic", camera_name + "/depth/color/points");
   pointcloud_period_ = declare_parameter<double>("pointcloud_period", 0.0, [](double value) { return value >= 0.0; });
+  allow_no_texture_points_ = declare_parameter<bool>("pointcloud.allow_no_texture_points", false);  // ROS realsense2_camera: the whole depth field of view, rgb 0 beyond the color image
   mask_shadow_ = declare_parameter<double>("mask_shadow", 0.0, [](double value) { return value >= 0.0 && value <= 0.5; });
   color_hfov_ = declare_parameter<double>("color_hfov_deg", 70.36, fov);
   depth_hfov_ = declare_parameter<double>("depth_hfov_deg", 89.90, fov);
@@ -78,7 +100,13 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
 
   // The point cloud reads this node's own image topics, so it sees exactly what every other consumer sees.
   tf_listener_ = std::make_unique<srf_tf::TransformListener>(tf_buffer_, *this);
-  color_subscription_ = subscribe<srf_engine::msgs::Image>(color_topic, [this](const srf_engine::msgs::Image& m) {
+  const std::string color_info = info_topic(color_topic), depth_info = info_topic(depth_topic);
+  switch_topic(color_info, {.parameter = "enable_color_info", .warning = "위치를 영상으로 재는 노드 (visual_odometry) 가 멎는다"});
+  if (depth_info != color_info) switch_topic(depth_info, {.parameter = "enable_depth_info"});
+  color_subscription_ = subscribe<srf_engine::msgs::Image>(color_topic, [this, color_info](const srf_engine::msgs::Image& m) {
+    const auto unit = camera_.calibration();
+    const int width = static_cast<int>(m.width), height = static_cast<int>(m.height);
+    publish(color_info, camera_info(m, unit ? scaled(unit->color, width, height) : pinhole(width, height, color_hfov_.value(), 0.0), unit ? unit->color_distortion : LensDistortion{}), srf_engine::QOS_SENSOR_DATA);
     if (!pointcloud_on_.value()) return;
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -88,7 +116,10 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
     }
     cv_.notify_one();
   }, srf_engine::QOS_SENSOR_DATA);
-  depth_subscription_ = subscribe<srf_engine::msgs::Image>(depth_topic, [this](const srf_engine::msgs::Image& m) {
+  depth_subscription_ = subscribe<srf_engine::msgs::Image>(depth_topic, [this, depth_info](const srf_engine::msgs::Image& m) {
+    const auto unit = camera_.calibration();
+    const int width = static_cast<int>(m.width), height = static_cast<int>(m.height);
+    publish(depth_info, camera_info(m, unit ? scaled(unit->depth, width, height) : pinhole(width, height, depth_hfov_.value(), depth_vfov_.value()), unit ? unit->depth_distortion : LensDistortion{}), srf_engine::QOS_SENSOR_DATA);
     if (!pointcloud_on_.value()) return;
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -100,8 +131,9 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& came
   worker_ = std::thread([this] { point_cloud_loop(); });
 
   camera_.start();
-  sensor_ = std::make_unique<RealSenseSensor>(context, camera_, color_topic, depth_topic, color_frame_, depth_frame_,
-                                              diagnostics_topic, depth_period.value());
+  // 센서는 Context 로 바로 발행한다: 위 구독과 같은 이름이 되게 이름 바꾸기 (remappings) 를 여기서 푼다
+  sensor_ = std::make_unique<RealSenseSensor>(context, camera_, resolve_name(color_topic), resolve_name(depth_topic), color_frame_, depth_frame_,
+                                              resolve_name(diagnostics_topic), depth_period.value());
   sensor_->set_switches(color_on_, depth_on_, pointcloud_on_);
   sensor_->set_depth_period(std::move(depth_period));
   if (!context.sensors().add(*sensor_, this->name(), period)) {
@@ -176,10 +208,15 @@ void RealSenseNode::point_cloud_loop() {
         continue;  // the provider needs TF that is not there yet
       }
     }
-    auto cloud = make_point_cloud(depth_mm,
-                                  pinhole(static_cast<int>(depth.width), static_cast<int>(depth.height), depth_hfov_.value(), depth_vfov_.value()),
-                                  rgb, pinhole(color_width, color_height, color_hfov_.value(), 0.0), color_from_depth, color_mask,
-                                  mask_shadow_.value());
+    const int depth_width = static_cast<int>(depth.width), depth_height = static_cast<int>(depth.height);
+    CameraIntrinsics depth_lens = pinhole(depth_width, depth_height, depth_hfov_.value(), depth_vfov_.value());
+    CameraIntrinsics color_lens = pinhole(color_width, color_height, color_hfov_.value(), 0.0);
+    if (const auto unit = camera_.calibration()) {  // a real unit knows its own lenses and how they sit to each other
+      depth_lens = scaled(unit->depth, depth_width, depth_height);
+      color_lens = scaled(unit->color, color_width, color_height);
+      color_from_depth = unit->color_from_depth;
+    }
+    auto cloud = make_point_cloud(depth_mm, depth_lens, rgb, color_lens, color_from_depth, color_mask, mask_shadow_.value(), allow_no_texture_points_.value());
     cloud.header = srf_engine::msgs::Header{depth.header.stamp, depth_frame_};
     publish<srf_engine::msgs::PointCloud2>(topic, std::move(cloud), srf_engine::QOS_SENSOR_DATA);
   }

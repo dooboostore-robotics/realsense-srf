@@ -37,6 +37,20 @@ SRF_TEST(point_cloud_projects_and_colors_depth) {
   CHECK_EQ(0x090807u, c);
 }
 
+SRF_TEST(point_cloud_keeps_points_without_texture_when_asked) {  // ROS realsense2_camera pointcloud.allow_no_texture_points: rgb 0
+  realsense_srf::CameraIntrinsics depth{4, 1, 2.0, 2.0, 2.0, 0.0}, color{2, 1, 2.0, 2.0, 1.0, 0.0};  // the color lens sees the middle two pixels
+  const std::vector<std::uint16_t> mm = {1000, 1000, 1000, 0};
+  const std::vector<std::uint8_t> rgb = {1, 2, 3, 4, 5, 6};
+  CHECK_EQ(2u, realsense_srf::make_point_cloud(mm, depth, rgb, color, {}).width);
+  const auto cloud = realsense_srf::make_point_cloud(mm, depth, rgb, color, {}, {}, 0.0, true);
+  CHECK_EQ(3u, cloud.width);  // the hole stays out
+  if (cloud.width != 3) return;
+  std::uint32_t c[2];
+  std::memcpy(&c[0], cloud.data.data() + 12, 4), std::memcpy(&c[1], cloud.data.data() + 16 + 12, 4);
+  CHECK_EQ(0u, c[0]);
+  CHECK_EQ(0x010203u, c[1]);
+}
+
 SRF_TEST(point_cloud_jpeg_decode_round_trip) {
   std::vector<std::uint8_t> rgb(16 * 8 * 3, 200);
   const auto jpeg = realsense_srf::encode_jpeg_rgb(rgb.data(), 16, 8, 16 * 3, 95);

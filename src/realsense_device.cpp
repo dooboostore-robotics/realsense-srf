@@ -7,11 +7,14 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csetjmp>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <numbers>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -46,7 +49,7 @@ double frame_seconds(const rs2::frame& frame, double arrived) {
 }
 
 std::optional<RealSenseImage> make_color_image(const rs2::frame& stored, int decimation,
-                                               int quality) {
+                                               const std::string& encoding, int quality) {
   if (!stored) {
     return std::nullopt;
   }
@@ -66,6 +69,16 @@ std::optional<RealSenseImage> make_color_image(const rs2::frame& stored, int dec
     return std::nullopt;
   }
   const bool bgr = format == RS2_FORMAT_BGR8;
+  if (encoding == "rgb8") {
+    RealSenseImage image;
+    image.width = static_cast<std::uint32_t>(output_width);
+    image.height = static_cast<std::uint32_t>(output_height);
+    image.encoding = "rgb8";
+    image.step = image.width * 3;
+    image.data.resize(static_cast<std::size_t>(image.step) * image.height);
+    decimate_rgb(bytes, width, height, stride, factor, bgr, image.data.data());
+    return image;
+  }
   std::vector<std::uint8_t> jpeg;
   if (factor == 1 && !bgr) {
     jpeg = encode_jpeg_rgb(bytes, width, height, stride, quality);  // no decimation needed: encode directly without a copy
@@ -141,11 +154,17 @@ struct RealSenseDevice::Impl {
   std::string serial;
   std::string firmware;
   std::string product;
+  std::string usb;
+  FieldsOfView fov;
+  std::optional<CameraCalibration> calibration;
 };
 
 RealSenseDevice::RealSenseDevice() : RealSenseDevice(Options{}) {}
 
-RealSenseDevice::RealSenseDevice(Options options) : impl_(std::make_unique<Impl>(std::move(options))) {}
+RealSenseDevice::RealSenseDevice(Options options) : impl_(std::make_unique<Impl>(std::move(options))) {
+  const std::string& encoding = impl_->options.color_encoding;
+  if (encoding != "jpeg" && encoding != "rgb8") throw std::invalid_argument("RealSenseDevice: color_encoding must be jpeg or rgb8, not " + encoding);
+}
 
 RealSenseDevice::~RealSenseDevice() { stop(); }
 
@@ -192,6 +211,7 @@ void RealSenseDevice::start() {
     impl_->serial = camera_info(device, RS2_CAMERA_INFO_SERIAL_NUMBER);
     impl_->firmware = camera_info(device, RS2_CAMERA_INFO_FIRMWARE_VERSION);
     impl_->product = camera_info(device, RS2_CAMERA_INFO_NAME);
+    impl_->usb = camera_info(device, RS2_CAMERA_INFO_USB_TYPE_DESCRIPTOR);
 
     rs2::config config;
     if (!impl_->serial.empty()) {
@@ -205,9 +225,48 @@ void RealSenseDevice::start() {
       config.enable_stream(RS2_STREAM_DEPTH, impl_->options.width, impl_->options.height,
                            RS2_FORMAT_Z16, impl_->options.fps);
     }
-    impl_->pipeline.start(config);
+    const rs2::pipeline_profile profile = impl_->pipeline.start(config);
+    if (impl_->options.enable_color) {
+      for (const rs2::sensor& sensor : profile.get_device().query_sensors()) {
+        if (sensor.supports(RS2_OPTION_AUTO_EXPOSURE_PRIORITY)) {
+          sensor.set_option(RS2_OPTION_AUTO_EXPOSURE_PRIORITY, impl_->options.auto_exposure_priority ? 1.0F : 0.0F);
+        }
+      }
+    }
     {
       std::lock_guard<std::mutex> lock(impl_->mutex);
+      const auto degrees = [](int pixels, float focal) { return 2.0 * std::atan(pixels / 2.0 / focal) * 180.0 / std::numbers::pi; };
+      impl_->fov = {};
+      impl_->calibration.reset();
+      if (impl_->options.enable_color && impl_->options.enable_depth) {
+        const auto depth = profile.get_stream(RS2_STREAM_DEPTH), color = profile.get_stream(RS2_STREAM_COLOR);
+        const auto pinhole_of = [](const rs2::stream_profile& stream) {
+          const auto k = stream.as<rs2::video_stream_profile>().get_intrinsics();
+          return CameraIntrinsics{k.width, k.height, k.fx, k.fy, k.ppx, k.ppy};
+        };
+        CameraCalibration calibration{pinhole_of(depth), pinhole_of(color), {}};
+        const auto e = depth.get_extrinsics_to(color);  // rotation is column-major
+        for (int row = 0; row < 3; ++row) {
+          for (int column = 0; column < 3; ++column) calibration.color_from_depth.r[row * 3 + column] = e.rotation[column * 3 + row];
+          calibration.color_from_depth.t[row] = e.translation[row];
+        }
+        const auto distortion_of = [](const rs2::stream_profile& stream) {
+          const auto k = stream.as<rs2::video_stream_profile>().get_intrinsics();
+          LensDistortion distortion{rs2_distortion_to_string(k.model)};
+          std::copy(std::begin(k.coeffs), std::end(k.coeffs), std::begin(distortion.coeffs));
+          return distortion;
+        };
+        calibration.depth_distortion = distortion_of(depth), calibration.color_distortion = distortion_of(color);
+        impl_->calibration = calibration;
+      }
+      if (impl_->options.enable_color) {
+        const auto k = profile.get_stream(RS2_STREAM_COLOR).as<rs2::video_stream_profile>().get_intrinsics();
+        impl_->fov.color_h = degrees(k.width, k.fx);
+      }
+      if (impl_->options.enable_depth) {
+        const auto k = profile.get_stream(RS2_STREAM_DEPTH).as<rs2::video_stream_profile>().get_intrinsics();
+        impl_->fov.depth_h = degrees(k.width, k.fx), impl_->fov.depth_v = degrees(k.height, k.fy);
+      }
       impl_->color_image = {};
       impl_->depth_image = {};
       impl_->color_seq = 0;
@@ -227,43 +286,31 @@ void RealSenseDevice::start() {
           bool received = false;
           if (impl_->options.enable_color) {
             if (const rs2::frame color = frames.get_color_frame()) {
-              bool encode = false;
-              {
-                std::lock_guard<std::mutex> lock(impl_->mutex);
-                ++impl_->color_frames;
-                impl_->color_time = Clock::now();
-                // Skip encoding if the sensor hasn't taken the previous frame yet.
-                // Encoding/decimation is done by this worker, not by the consumer (SensorManager).
-                encode = impl_->color_seq == impl_->color_taken;
-              }
-              if (encode) {
-                if (auto image = make_color_image(color, impl_->options.color_decimation,
-                                                  impl_->options.jpeg_quality)) {
-                  image->stamp = frame_seconds(color, arrived);
-                  std::lock_guard<std::mutex> lock(impl_->mutex);
-                  impl_->color_image = std::move(*image);
-                  ++impl_->color_seq;
-                }
+              // Always the newest frame, taken or not: keeping an untaken one handed out an old scene first
+              // when a stream was switched back on (enable_color/enable_depth) or the node came later than start().
+              // Encoding/decimation is done by this worker, not by the consumer (SensorManager).
+              auto image = make_color_image(color, impl_->options.color_decimation, impl_->options.color_encoding, impl_->options.jpeg_quality);
+              std::lock_guard<std::mutex> lock(impl_->mutex);
+              ++impl_->color_frames;
+              impl_->color_time = Clock::now();
+              if (image) {
+                image->stamp = frame_seconds(color, arrived);
+                impl_->color_image = std::move(*image);
+                ++impl_->color_seq;
               }
               received = true;
             }
           }
           if (impl_->options.enable_depth) {
             if (const rs2::frame depth = frames.get_depth_frame()) {
-              bool encode = false;
-              {
-                std::lock_guard<std::mutex> lock(impl_->mutex);
-                ++impl_->depth_frames;
-                impl_->depth_time = Clock::now();
-                encode = impl_->depth_seq == impl_->depth_taken;
-              }
-              if (encode) {
-                if (auto image = make_depth_image(depth, impl_->options.depth_decimation)) {
-                  image->stamp = frame_seconds(depth, arrived);
-                  std::lock_guard<std::mutex> lock(impl_->mutex);
-                  impl_->depth_image = std::move(*image);
-                  ++impl_->depth_seq;
-                }
+              auto image = make_depth_image(depth, impl_->options.depth_decimation);
+              std::lock_guard<std::mutex> lock(impl_->mutex);
+              ++impl_->depth_frames;
+              impl_->depth_time = Clock::now();
+              if (image) {
+                image->stamp = frame_seconds(depth, arrived);
+                impl_->depth_image = std::move(*image);
+                ++impl_->depth_seq;
               }
               received = true;
             }
@@ -357,6 +404,16 @@ std::optional<RealSenseImage> RealSenseDevice::take_depth() {
   return std::exchange(impl_->depth_image, RealSenseImage{});
 }
 
+RealSenseDevice::FieldsOfView RealSenseDevice::fields_of_view() const {
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  return impl_->fov;
+}
+
+std::optional<CameraCalibration> RealSenseDevice::calibration() const {
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  return impl_->calibration;
+}
+
 RealSenseStats RealSenseDevice::stats() const {
   RealSenseStats result;
   if (!impl_) {
@@ -372,6 +429,7 @@ RealSenseStats RealSenseDevice::stats() const {
   result.serial = impl_->serial;
   result.firmware = impl_->firmware;
   result.product = impl_->product;
+  result.usb = impl_->usb;
   return result;
 }
 

@@ -10,7 +10,7 @@ namespace realsense_srf {
 srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>& depth_mm, const CameraIntrinsics& depth,
                                                const std::vector<std::uint8_t>& rgb, const CameraIntrinsics& color,
                                                const CameraExtrinsics& color_from_depth, const std::vector<Polygon>& color_mask,
-                                               double mask_shadow) {
+                                               double mask_shadow, bool allow_no_texture_points) {
   using srf_engine::msgs::PointField;
   srf_engine::msgs::PointCloud2 cloud;
   cloud.height = 1;
@@ -28,7 +28,7 @@ srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>&
   // Pass 1: where every depth point lands in the color image, and the nearest depth per color pixel (z-buffer).
   struct Hit {
     float x, y, z, cz;
-    std::int32_t pixel;  // color pixel index
+    std::int32_t pixel;  // color pixel index, -1 = outside the color image
   };
   std::vector<Hit> hits;
   hits.reserve(pixels / 2);
@@ -65,7 +65,10 @@ srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>&
       const double nx = color.fx * (r[0] * x + r[1] * y + r[2] * z + t[0]), ny = color.fy * (r[3] * x + r[4] * y + r[5] * z + t[1]);
       const double cxf = nx / cz + color.cx, cyf = ny / cz + color.cy;  // color image coordinates (pixel i spans [i - 0.5, i + 0.5))
       const long px = static_cast<long>(std::floor(cxf + 0.5)), py = static_cast<long>(std::floor(cyf + 0.5));
-      if (px < 0 || py < 0 || px >= color.width || py >= color.height) continue;  // no texture → dropped
+      if (px < 0 || py < 0 || px >= color.width || py >= color.height) {  // no texture
+        if (allow_no_texture_points) hits.push_back({static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), static_cast<float>(cz), -1});
+        continue;
+      }
       const auto pixel = static_cast<std::int32_t>(py * color.width + px);
       hits.push_back({static_cast<float>(x), static_cast<float>(y), static_cast<float>(z), static_cast<float>(cz), pixel});
       // The color pixels this depth pixel covers (its corners projected, as align_depth does) take its depth, so an
@@ -91,8 +94,9 @@ srf_engine::msgs::PointCloud2 make_point_cloud(const std::vector<std::uint16_t>&
   std::uint8_t* out = cloud.data.data();
   std::uint32_t count = 0;
   for (const Hit& hit : hits) {
-    if (hit.cz > nearest[static_cast<std::size_t>(hit.pixel)] + 0.01F + 0.02F * hit.cz) continue;
-    const std::uint8_t* c = rgb.data() + static_cast<std::size_t>(hit.pixel) * 3;
+    if (hit.pixel >= 0 && hit.cz > nearest[static_cast<std::size_t>(hit.pixel)] + 0.01F + 0.02F * hit.cz) continue;
+    constexpr std::uint8_t kNoTexture[3] = {0, 0, 0};
+    const std::uint8_t* c = hit.pixel >= 0 ? rgb.data() + static_cast<std::size_t>(hit.pixel) * 3 : kNoTexture;
     const float xyz[3] = {hit.x, hit.y, hit.z};
     const std::uint32_t packed = (std::uint32_t{c[0]} << 16) | (std::uint32_t{c[1]} << 8) | std::uint32_t{c[2]};
     std::memcpy(out, xyz, 12);
