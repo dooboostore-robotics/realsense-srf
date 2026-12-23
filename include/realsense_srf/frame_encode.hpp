@@ -16,7 +16,7 @@ namespace realsense_srf {
 
 // Picks one pixel every factor cells (nearest). out fills (width/factor) x (height/factor) fully. bgr swaps R and B.
 void decimate_rgb(const std::uint8_t* src, int width, int height, int stride, int factor, bool bgr, std::uint8_t* out);
-// Same for Z16 (16-bit little-endian).
+// Z16 (16-bit little-endian): the median of the measured (non-zero) depths in each factor x factor cell. It sits at the centre of the cell, where scaled() puts the lens.
 void decimate_z16(const std::uint8_t* src, int width, int height, int stride, int factor, std::uint8_t* out);
 
 }  // namespace realsense_srf

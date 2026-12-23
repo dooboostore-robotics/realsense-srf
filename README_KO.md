@@ -10,7 +10,7 @@ ROS 2 스타일의 C++ 로보틱스 프레임워크 [srf](https://github.com/doo
 | Device | `realsense_srf::RealSenseDevice` | librealsense2 로 color + depth 를 스트리밍합니다. 작업 스레드가 color 를 decimation 하고 JPEG 로 인코딩하며, depth 는 16UC1 mm 원본 그대로 두고, 각각 최신 프레임 하나만 들고 있습니다. |
 | Device interface | `realsense_srf::RealSenseCamera` | sensor node 가 대화하는 상대입니다. 이걸 구현하면 시뮬레이터 대역을 끼울 수 있습니다. |
 | Sensor node | `realsense_srf::RealSenseSensor` | color 와 depth `srf_engine::msgs::Image` topic, 그리고 1초마다 `DiagnosticArray` 를 publish 하는 `srf_engine::sensor::Sensor`. |
-| 프레임 헬퍼 | `frame_encode.hpp` | RGB 와 Z16 버퍼용 JPEG 인코딩 (libjpeg) 과 최근접 이웃 decimation. |
+| 프레임 헬퍼 | `frame_encode.hpp` | JPEG 인코딩 (libjpeg), RGB 는 최근접 이웃 decimation, Z16 은 가운뎃값 decimation (빈 화소는 빼고, 앞뒤 두 면을 섞지 않는다). |
 | Depth 헬퍼 | `align_depth.hpp` | 헤더 전용: depth 를 color 카메라로 재투영 (`align_depth_to_color`) 하고 D435 스테레오 그림자를 모델링 (`stereo_shadow`) 합니다. 단위 테스트가 있습니다. |
 | Depth 처리 | `realsense_srf::DepthProcessorNode`, `depth_processing.hpp` | 선택적인 두 번째 node: 로봇 자기 픽셀을 마스킹하고, 거리를 제한하고, 바닥을 맞춰 카메라 자세를 보정하고, 로봇 몸체를 지우고, 작은 빈틈을 메우고, depth 를 color 에 정렬합니다 — 각 단계는 실행 중에 켜고 끌 수 있는 parameter 입니다. [Depth 처리](#depth-처리) 참고. |
 

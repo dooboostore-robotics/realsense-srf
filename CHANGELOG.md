@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Decimated depth is the median of the measured pixels in each cell. It was the top-left pixel alone: three quarters of the measurements were thrown away, and the point cloud sat half a source pixel to one side (1.2 mrad at 848×480 with `depth_decimation = 2`). Recordings made before keep the old depth; their lens centre is `cx / 2`, not what `scaled()` gives.
 - `RealSenseDevice` always holds the newest frame. An untaken one used to stay, so the first image after switching `enable_color` / `enable_depth` back on (or after creating the node later than `start()`) showed an old scene.
 
 ### Added

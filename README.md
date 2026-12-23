@@ -10,7 +10,7 @@ Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboo
 | Device | `realsense_srf::RealSenseDevice` | Streams color + depth through librealsense2. A worker thread decimates color and JPEG-encodes it, keeps depth as raw 16UC1 mm, and holds only the latest frame of each. |
 | Device interface | `realsense_srf::RealSenseCamera` | What the sensor node talks to. Implement it to plug in a simulator stand-in. |
 | Sensor node | `realsense_srf::RealSenseSensor` | An `srf_engine::sensor::Sensor` that publishes color and depth `srf_engine::msgs::Image` topics and a `DiagnosticArray` once a second. |
-| Frame helpers | `frame_encode.hpp` | JPEG encoding (libjpeg) and nearest-neighbour decimation for RGB and Z16 buffers. |
+| Frame helpers | `frame_encode.hpp` | JPEG encoding (libjpeg), nearest-neighbour decimation for RGB, and median decimation for Z16 (empty pixels left out, two surfaces never mixed). |
 | Depth helpers | `align_depth.hpp` | Header-only: re-project depth into the color camera (`align_depth_to_color`) and model the D435 stereo shadow (`stereo_shadow`). Unit-tested. |
 | Depth processing | `realsense_srf::DepthProcessorNode`, `depth_processing.hpp` | Optional second node: masks the robot's own pixels, limits range, fits the floor to correct the camera pose, drops the robot's body, fills small gaps and aligns depth to color — each step a parameter you can switch at runtime. See [Depth processing](#depth-processing). |
 

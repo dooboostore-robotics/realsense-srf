@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "realsense_srf/depth_processing.hpp"
+#include "realsense_srf/frame_encode.hpp"
 #include "srf_engine/math.hpp"
 #include "test_framework.hpp"
 
@@ -118,4 +119,32 @@ SRF_TEST(mask_image_fills_rows_as_the_per_pixel_test_does) {
     }
   CHECK(wrong == 0);
   CHECK(set > 500 && set < static_cast<std::size_t>(w * h));
+}
+
+SRF_TEST(depth_decimation_takes_the_median_and_never_mixes_two_surfaces) {
+  // Five 2x2 cells side by side: empty, two readings, a wrong match, half on each of two surfaces, one pixel left
+  const std::vector<std::uint16_t> depth{0, 0, 1000, 0, 1000, 5000, 3000, 1000, 0, 0,   //
+                                         0, 0, 0, 1010, 1004, 1002, 1002, 3010, 700, 0};
+  std::vector<std::uint16_t> out(5);
+  decimate_z16(reinterpret_cast<const std::uint8_t*>(depth.data()), 10, 2, 20, 2, reinterpret_cast<std::uint8_t*>(out.data()));
+  CHECK((out == std::vector<std::uint16_t>{0, 1005, 1003, 1002, 700}));
+}
+
+SRF_TEST(decimated_depth_lies_where_scaled_puts_the_lens) {
+  // A wall at 45 degrees to the camera: x + z = 3 m. Every decimated pixel must land on it
+  const CameraIntrinsics lens{848, 480, 425.0, 425.0, 422.0, 238.0};
+  std::vector<std::uint16_t> depth(848U * 480U), out(424U * 240U);
+  for (int y = 0; y < 480; ++y)
+    for (int x = 0; x < 848; ++x) depth[static_cast<std::size_t>(y * 848 + x)] = static_cast<std::uint16_t>(std::lround(3000.0 / (1.0 + (x - lens.cx) / lens.fx)));
+  decimate_z16(reinterpret_cast<const std::uint8_t*>(depth.data()), 848, 480, 848 * 2, 2, reinterpret_cast<std::uint8_t*>(out.data()));
+  const auto half = scaled(lens, 424, 240);
+  double off = 0.0, corner = 0.0, recorded = 0.0;
+  int count = 0;
+  for (int x = 100; x < 424; ++x, ++count) {
+    const double ray = (x - half.cx) / half.fx, z = out[static_cast<std::size_t>(120 * 424 + x)], z0 = depth[static_cast<std::size_t>(240 * 848 + 2 * x)];
+    off += ray * z + z - 3000.0, corner += ray * z0 + z0 - 3000.0, recorded += (x - lens.cx / 2.0) / half.fx * z0 + z0 - 3000.0;
+  }
+  CHECK(std::abs(off / count) < 0.3);     // mm
+  CHECK(std::abs(corner / count) > 1.0);  // the top-left pixel alone, as before, is off the wall
+  CHECK(std::abs(recorded / count) < 0.3);  // unless its lens centre is cx / 2: how old recordings are read
 }

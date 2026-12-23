@@ -131,16 +131,27 @@ void decimate_rgb(const std::uint8_t* src, int width, int height, int stride, in
 
 void decimate_z16(const std::uint8_t* src, int width, int height, int stride, int factor, std::uint8_t* out) {
   const int ow = width / factor, oh = height / factor;
-  for (int y = 0; y < oh; ++y) {
-    const std::uint8_t* s = src + static_cast<std::size_t>(y * factor) * static_cast<std::size_t>(stride);
-    std::uint8_t* d = out + static_cast<std::size_t>(y) * static_cast<std::size_t>(ow) * 2;
-    if (factor == 1) {
-      std::memcpy(d, s, static_cast<std::size_t>(ow) * 2);
-    } else {
-      const std::size_t step = static_cast<std::size_t>(factor) * 2;
-      for (int x = 0; x < ow; ++x, s += step, d += 2) std::memcpy(d, s, 2);
-    }
+  if (factor == 1) {
+    for (int y = 0; y < oh; ++y) std::memcpy(out + static_cast<std::size_t>(y) * static_cast<std::size_t>(ow) * 2, src + static_cast<std::size_t>(y) * static_cast<std::size_t>(stride), static_cast<std::size_t>(ow) * 2);
+    return;
   }
+  std::vector<std::uint16_t> seen(static_cast<std::size_t>(factor) * static_cast<std::size_t>(factor));
+  for (int y = 0; y < oh; ++y)
+    for (int x = 0; x < ow; ++x, out += 2) {
+      std::size_t count = 0;
+      for (int v = 0; v < factor; ++v) {
+        const std::uint8_t* s = src + static_cast<std::size_t>(y * factor + v) * static_cast<std::size_t>(stride) + static_cast<std::size_t>(x * factor) * 2;
+        for (int u = 0; u < factor; ++u, s += 2)
+          if (const auto z = static_cast<std::uint16_t>(s[0] | (s[1] << 8)); z != 0) seen[count++] = z;
+      }
+      unsigned depth = 0;
+      if (count > 0) {
+        std::sort(seen.begin(), seen.begin() + static_cast<std::ptrdiff_t>(count));
+        const unsigned low = seen[(count - 1) / 2], high = seen[count / 2];
+        depth = high - low <= low / 32 ? (low + high + 1) / 2 : low;  // two surfaces in the cell: the nearer one, never a depth between them
+      }
+      out[0] = static_cast<std::uint8_t>(depth & 0xFFU), out[1] = static_cast<std::uint8_t>(depth >> 8U);
+    }
 }
 
 }  // namespace realsense_srf
