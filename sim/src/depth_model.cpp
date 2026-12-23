@@ -157,6 +157,7 @@ std::vector<std::uint16_t> render_depth(const DepthModel& model, const srf_simul
   options.supersample = 1;
   options.noise = 0.0F;
   options.ids = false;
+  options.surface_maps = false;  // the image only decides where matching noise is large, and that was measured without normal maps: they must not change the depth
   srf_simulator::render::Frame frame;
   auto lens = camera;
   lens.cx += 0.5, lens.cy += 0.5;  // the renderer puts pixel centres at +0.5, the calibration (and everyone who reads the image) at whole numbers

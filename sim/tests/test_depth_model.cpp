@@ -131,6 +131,25 @@ SRF_TEST(depth_noise_all_zero_is_the_rendered_depth_and_the_seed_repeats) {
   CHECK(first != shoot(DepthModel::d435(), scene, &c));
 }
 
+// The noise looks at the image texture (plain_sigma): normal and roughness maps must not reach it
+SRF_TEST(surface_maps_leave_the_noisy_depth_alone) {
+  const auto model = DepthModel::d435();
+  const auto shot = [&](bool maps) {
+    auto scene = textured_wall(model, 1.5, 3.0);
+    auto& material = scene[0].material;
+    if (maps) {
+      auto normals = std::make_shared<srender::Texture>(*material.texture);  // slopes left and right
+      for (std::size_t i = 0; i < normals->rgba.size(); i += 4) normals->rgba[i] = i % 8 == 0 ? 40 : 215, normals->rgba[i + 1] = 128, normals->rgba[i + 2] = 200;
+      material.normal_map = normals;
+      material.roughness = 0.0F;
+    }
+    material.texture = nullptr;
+    std::mt19937 rng(5);
+    return shoot(model, scene, &rng);
+  };
+  CHECK(shot(true) == shot(false));
+}
+
 SRF_TEST(part_of_the_noise_stays_while_the_camera_is_still) {
   const DepthModel model = DepthModel::d435();
   const auto scene = wall(2.0);

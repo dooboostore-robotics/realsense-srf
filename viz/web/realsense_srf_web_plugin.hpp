@@ -8,7 +8,7 @@ namespace realsense_srf::viz {
 
 // RealSense for the web viewer: the browser module /plugins/realsense.js (this repo's viz/web/www, which
 // configure() adds to the gateway's static folders) adds
-//   - a "Camera" tab (realsense_camera.js): color, depth (processed when a DepthProcessorNode runs) and the colored point
+//   - a "RealSense Camera" tab (realsense_camera.js): color, depth (processed when a DepthProcessorNode runs) and the colored point
 //     cloud (orbit · pan · zoom), with fps; configure() forwards those topics;
 // and a RealSense panel that shows
 //   - the camera's diagnostics status — level, message, color/depth fps and frame age (diagnostics is forwarded by default);

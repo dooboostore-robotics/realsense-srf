@@ -1,7 +1,7 @@
 import { button, buttonRow, row, setLevel } from './util.js';
 import { initCamera } from './realsense_camera.js';
 
-// RealSense panel (realsense_srf) and the "Camera" tab (realsense_camera.js — color · depth · point cloud):
+// RealSense panel (realsense_srf) and the "RealSense Camera" tab (realsense_camera.js — color · depth · point cloud):
 //   camera     — the diagnostics status from RealSenseSensor: level, message, color/depth fps and frame age.
 //   streams    — color · depth · point cloud on/off (RealSenseNode enable_color · enable_depth · pointcloud through params/set;
 //                the state comes back in the same diagnostics status).

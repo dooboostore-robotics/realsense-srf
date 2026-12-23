@@ -7,7 +7,7 @@
 
 namespace realsense_srf::viz {
 
-RealSensePage::RealSensePage(const srf_viz::core::DeviceStatus& status) : Menu("RealSense (카메라)", Place::Main), status_(status) {}
+RealSensePage::RealSensePage(const srf_viz::core::DeviceStatus& status) : Menu("RealSense Camera", Place::Main), status_(status) {}
 
 srf_viz::tui::Lines RealSensePage::center_lines() {
   const auto status = status_.current();

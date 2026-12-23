@@ -1,6 +1,6 @@
 import { element } from './util.js';
 
-// RealSense camera view (the "Camera" tab): color, depth and the colored point cloud of RealSenseNode.
+// RealSense camera view (the "RealSense Camera" tab): color, depth and the colored point cloud of RealSenseNode.
 //   Color   <color> — JPEG (real camera) or rgb8/bgr8 (simulator).
 //   Depth   <process> when a DepthProcessorNode runs (aligned to color), otherwise the raw <depth>; 0.2 m blue → 3.0 m red.
 //   Points  <points> (sensor_msgs/PointCloud2, RealSenseNode parameter pointcloud) — the pane shows only while clouds arrive.
@@ -88,7 +88,7 @@ export function initCamera(host, topics) {
   for (const name of [topics.color, topics.depth, topics.process]) host.registerTopic?.({ name, kind: KIND_IMAGE, qos: 'sensor', source }).catch(() => {});
   host.registerTopic?.({ name: topics.points, kind: KIND_POINT_CLOUD, qos: 'sensor', source }).catch(() => {});
 
-  const view = host.addView({ id: 'camera', title: 'Camera', robots: 'none' });  // 보일 App = 헤더 대상
+  const view = host.addView({ id: 'camera', title: 'RealSense Camera', robots: 'none' });  // 보일 App = 헤더 대상
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
   const fpsText = (v) => (v > 0 ? `${v} fps` : '-');

@@ -21,7 +21,7 @@ SRF_TEST(realsense_screen_shows_device_values) {
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
   drive.press("v");  // 탭 글자 = 바로 그 탭
-  CHECK(drive.shows("메인 › RealSense (카메라)"));
+  CHECK(drive.shows("메인 › RealSense Camera"));
   CHECK(drive.shows("RealSense D435: 데이터 없음"));
 
   msgs::DiagnosticArray array;

@@ -41,7 +41,7 @@ RealSenseWebPlugin::RealSenseWebPlugin(RealSenseWebOptions options)
 void RealSenseWebPlugin::configure(srf_viz::web::VizWebHost& host) {
   host.add_www(REALSENSE_SRF_VIZ_WEB_WWW);
   host.add_topic({options_.processed_topic + "/pose", srf_engine::net::Kind::String, srf_engine::QOS_DEFAULT});  // depth processing status
-  for (const auto& image : {options_.color_topic, options_.depth_topic, options_.processed_topic})  // the Camera tab
+  for (const auto& image : {options_.color_topic, options_.depth_topic, options_.processed_topic})  // the RealSense Camera tab
     host.add_topic({image, srf_engine::net::Kind::Image, srf_engine::QOS_SENSOR_DATA});
   host.add_topic({options_.points_topic, srf_engine::net::Kind::PointCloud, srf_engine::QOS_SENSOR_DATA});
 }
