@@ -165,7 +165,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 - **The first configure hangs or fails at `srf_engine`** — it is cloning srf-engine from GitHub. Check the network/proxy, or clone it yourself next to this repo (`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`) and configure again.
 - **`Could NOT find JPEG`** — install `jpeg-turbo` (macOS) / `libjpeg-dev` (Ubuntu). With a CMake that is not from Homebrew, also pass `-DCMAKE_PREFIX_PATH="$(brew --prefix jpeg-turbo)"`.
 - **`librealsense2 not found — device disabled`** — expected without the SDK. If it is installed somewhere CMake and pkg-config don't look, pass `-DREALSENSE_SRF_LIBREALSENSE_ROOT=/path/to/prefix`.
-- **The camera does not start (logged at start)** — the requested stream size/rate is not supported by your camera; change `RealSenseDevice::Options` (see below).
+- **The camera does not start (the reason is in the log and on `diagnostics`)** — most often the requested stream size/rate is not supported by your camera, or by a USB 2 link; change `RealSenseDevice::Options` (see below). The driver keeps trying every second.
 - **Strange errors after switching compilers or CMake versions** — configure into a new build directory or delete `build/`.
 - **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once, which is why the build commands here say `-j 4`. Raise the number if you have more cores and RAM (about 1 GB per job), or configure with `-G Ninja`, which picks a sensible number by itself.
 
@@ -222,7 +222,27 @@ With `pointcloud` on, `RealSenseNode` reads its own color and depth topics and p
 | `color_decimation` | `1` | Extra color decimation factor. |
 | `depth_decimation` | `4` | Depth decimation factor (640×480 → 160×120). |
 | `enable_color`, `enable_depth` | `true` | Turn a stream off. |
-| `serial` | `""` | Pick a device by serial; empty = first device. |
+| `serial` | `""` | Pick a device by serial; empty = the first device that no other `RealSenseDevice` of this process uses. |
+
+### Unplugged and plugged in again
+
+`RealSenseDevice` opens the camera again by itself; the app does nothing. When the camera is not there at the start, does not start, is unplugged, or sends nothing for 2 s, it looks for it every second until `stop()`:
+
+- With `serial` it takes only that camera. Without, it waits for the one it had, and after 10 s takes any other that no `RealSenseDevice` of this process uses.
+- Old images are not handed out, the frame counters go on, and stamps do not go back (unless the computer's clock was set back by more than 5 s). The calibration is read again; `RealSenseNode` uses the new one from the next image.
+- `stop()` and `disconnect()` also end the search, and return within 2 s even while librealsense is opening the camera. That thread then finishes on its own, and the next `start()` gets the camera when it is done.
+- `start()` returns after the first try, so `calibration()` is there when the camera is.
+
+`diagnostics` (and so the status line of every viewer) says which it is, with `state`, `waiting` (s without frames), `reconnects` and `usb` among the values:
+
+| `state` | Level | Message |
+|---|---|---|
+| `starting` | warning | `starting`, or `starting - looking for it (12 s): no camera on USB - plug it in` |
+| `streaming` | ok | `streaming`, after a loss `streaming (reconnected: 2)` |
+| `lost` | error | `disconnected - looking for it (12 s): …` with the reason |
+| `stopped` | ok | `stopped on purpose` |
+
+On a USB 2 port or cable the message ends in `USB 2: depth may not arrive, use a USB 3 port and cable`. Tested against a fake camera; how fast a real one comes back is not measured yet.
 
 ### CMake options
 
@@ -236,7 +256,7 @@ Executables that link `realsense_srf::device` get an rpath to librealsense2, so 
 
 ## Current limits
 
-- Stream profiles are requested exactly as configured. If the camera doesn't support that size/rate, start fails (logged) and the robot runs without a camera. Falling back to the closest supported profile, as `realsense-ros` does, is planned.
+- Stream profiles are requested exactly as configured. If the camera doesn't support that size/rate, start fails (logged, tried again every second) and the robot runs without a camera. Falling back to the closest supported profile, as `realsense-ros` does, is planned.
 - Intrinsics are not published yet; consumers (and `DepthProcessorNode`) use a field-of-view camera model. Reading them from the device is planned.
 
 ## Viewer plugins
@@ -287,9 +307,9 @@ Pixels are those of the 848-wide stream and scale with `depth_width`. `Simulated
 ```
 include/realsense_srf/  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
                         depth_processing.hpp  point_cloud.hpp  nodes/realsense_node.hpp  nodes/depth_processor_node.hpp
-src/                    realsense_device.cpp  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
+src/                    realsense_device.cpp  realsense_link.cpp (librealsense)  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
                         nodes/realsense_node.cpp  nodes/depth_processor_node.cpp
-tests/                  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
+tests/                  test_realsense_device.cpp (against a fake camera)  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
 viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js, realsense_camera.js) — see "Viewer plugins"
 ```
 

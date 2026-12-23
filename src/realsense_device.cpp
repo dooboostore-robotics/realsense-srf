@@ -1,23 +1,17 @@
 #include "realsense_srf/realsense_device.hpp"
 
-#include "realsense_srf/frame_encode.hpp"
-
-#include <librealsense2/rs.hpp>
-
 #include <algorithm>
-#include <atomic>
 #include <chrono>
-#include <cmath>
-#include <csetjmp>
+#include <condition_variable>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
+#include <exception>
 #include <mutex>
-#include <numbers>
+#include <set>
 #include <stdexcept>
 #include <thread>
 #include <utility>
-#include <vector>
+
+#include "realsense_link.hpp"
 
 namespace realsense_srf {
 
@@ -32,136 +26,75 @@ double seconds_since(Clock::time_point time) {
   return std::chrono::duration<double>(Clock::now() - time).count();
 }
 
-std::string camera_info(const rs2::device& device, rs2_camera_info info) {
-  try {
-    return device.supports(info) ? std::string(device.get_info(info)) : std::string{};
-  } catch (...) {
-    return {};
-  }
+void say(const std::string& text) {
+  std::fprintf(stderr, "[realsense_srf] RealSense: %s\n", text.c_str());
+  std::fflush(stderr);
 }
 
-// Called only on the RealSense worker thread. When SensorManager takes frames via take_*,
-// it only copies the latest image, already decimated/JPEG-encoded.
-// Frame capture time (system time, s). librealsense's system-synced time (global time) if given, else receive time.
-double frame_seconds(const rs2::frame& frame, double arrived) {
-  if (frame.get_frame_timestamp_domain() == RS2_TIMESTAMP_DOMAIN_GLOBAL_TIME) return frame.get_timestamp() / 1000.0;
-  return arrived;
-}
+// The cameras that the RealSenseDevices of this process stream from: one without a serial does not take another's
+class Claim {
+ public:
+  ~Claim() { release(); }
+  void release() {
+    std::lock_guard<std::mutex> lock(mutex());
+    if (!serial_.empty()) taken().erase(serial_);
+    serial_.clear();
+  }
+  bool take(const std::string& serial) {
+    std::lock_guard<std::mutex> lock(mutex());
+    if (!serial.empty() && !taken().insert(serial).second) return false;
+    serial_ = serial;
+    return true;
+  }
 
-std::optional<RealSenseImage> make_color_image(const rs2::frame& stored, int decimation,
-                                               const std::string& encoding, int quality) {
-  if (!stored) {
-    return std::nullopt;
+ private:
+  static std::mutex& mutex() {
+    static std::mutex& m = *new std::mutex;  // never destroyed: a worker that stop() gave up on may outlive main()
+    return m;
   }
-  const rs2::video_frame frame(stored);
-  const int width = frame.get_width();
-  const int height = frame.get_height();
-  const int stride = frame.get_stride_in_bytes();
-  const auto format = frame.get_profile().as<rs2::video_stream_profile>().format();
-  if (format != RS2_FORMAT_RGB8 && format != RS2_FORMAT_BGR8) {
-    return std::nullopt;
+  static std::set<std::string>& taken() {
+    static auto& serials = *new std::set<std::string>;
+    return serials;
   }
-  const auto* bytes = static_cast<const std::uint8_t*>(frame.get_data());
-  const int factor = std::max(1, decimation);
-  const int output_width = width / factor;
-  const int output_height = height / factor;
-  if (output_width <= 0 || output_height <= 0) {
-    return std::nullopt;
-  }
-  const bool bgr = format == RS2_FORMAT_BGR8;
-  if (encoding == "rgb8") {
-    RealSenseImage image;
-    image.width = static_cast<std::uint32_t>(output_width);
-    image.height = static_cast<std::uint32_t>(output_height);
-    image.encoding = "rgb8";
-    image.step = image.width * 3;
-    image.data.resize(static_cast<std::size_t>(image.step) * image.height);
-    decimate_rgb(bytes, width, height, stride, factor, bgr, image.data.data());
-    return image;
-  }
-  std::vector<std::uint8_t> jpeg;
-  if (factor == 1 && !bgr) {
-    jpeg = encode_jpeg_rgb(bytes, width, height, stride, quality);  // no decimation needed: encode directly without a copy
-  } else {
-    std::vector<std::uint8_t> rgb(static_cast<std::size_t>(output_width) * static_cast<std::size_t>(output_height) * 3);
-    decimate_rgb(bytes, width, height, stride, factor, bgr, rgb.data());
-    jpeg = encode_jpeg_rgb(rgb.data(), output_width, output_height, output_width * 3, quality);
-  }
-  if (jpeg.empty()) {
-    return std::nullopt;
-  }
-  RealSenseImage image;
-  image.width = static_cast<std::uint32_t>(output_width);
-  image.height = static_cast<std::uint32_t>(output_height);
-  image.encoding = "jpeg";
-  image.step = 0;
-  image.data = std::move(jpeg);
-  return image;
-}
-
-std::optional<RealSenseImage> make_depth_image(const rs2::frame& stored, int decimation) {
-  if (!stored) {
-    return std::nullopt;
-  }
-  const rs2::depth_frame frame(stored);
-  const auto format = frame.get_profile().as<rs2::video_stream_profile>().format();
-  if (format != RS2_FORMAT_Z16) {
-    return std::nullopt;
-  }
-  const int width = frame.get_width();
-  const int height = frame.get_height();
-  const int stride = frame.get_stride_in_bytes();
-  const auto* bytes = static_cast<const std::uint8_t*>(frame.get_data());
-  const int factor = std::max(1, decimation);
-  const int output_width = width / factor;
-  const int output_height = height / factor;
-  if (output_width <= 0 || output_height <= 0) {
-    return std::nullopt;
-  }
-  const std::size_t output_row_bytes = static_cast<std::size_t>(output_width) * 2;
-  RealSenseImage image;
-  image.width = static_cast<std::uint32_t>(output_width);
-  image.height = static_cast<std::uint32_t>(output_height);
-  image.encoding = "16UC1";
-  image.step = static_cast<std::uint32_t>(output_row_bytes);
-  image.data.resize(output_row_bytes * static_cast<std::size_t>(output_height));
-  decimate_z16(bytes, width, height, stride, factor, image.data.data());
-  return image;
-}
+  std::string serial_;
+};
 
 }  // namespace
 
 struct RealSenseDevice::Impl {
   explicit Impl(Options value) : options(std::move(value)) {}
 
-  Options options;
-  rs2::pipeline pipeline;
-  std::thread worker;
-  std::atomic<bool> running{false};
+  // One start() … stop()
+  struct Session {
+    std::thread worker;
+    bool stop = false, tried = false, done = false;  // (mutex)
+  };
 
-  mutable std::mutex mutex;
-  RealSenseImage color_image;
-  RealSenseImage depth_image;
-  std::uint64_t color_seq = 0;
-  std::uint64_t depth_seq = 0;
-  std::uint64_t color_taken = 0;
-  std::uint64_t depth_taken = 0;
-  std::uint64_t frames = 0;
-  std::uint64_t color_frames = 0;
-  std::uint64_t depth_frames = 0;
-  Clock::time_point color_time{};
-  Clock::time_point depth_time{};
-  std::string serial;
-  std::string firmware;
-  std::string product;
-  std::string usb;
-  FieldsOfView fov;
-  std::optional<CameraCalibration> calibration;
+  const Options options;
+  mutable std::mutex mutex;  // guards everything below
+  std::condition_variable changed;
+  std::shared_ptr<Session> session;  // empty = stopped on purpose
+  bool running = false;              // the camera is open
+  bool lost = false;                 // frames came, then stopped
+  std::uint64_t reconnects = 0;
+  Clock::time_point waiting_since{};  // no frames since then; zero = they come
+  std::string trouble;                // why there are none
+  RealSenseImage color_image, depth_image;
+  double color_stamp = 0.0, depth_stamp = 0.0;  // of the last one kept
+  std::uint64_t frames = 0, color_frames = 0, depth_frames = 0;
+  Clock::time_point color_time{}, depth_time{};
+  RealSenseInfo info;  // of the last camera that opened
+  RealSenseLens lens;
+
+  void work(Session& me);
+  std::string stream(Session& me, RealSenseLink& link, Claim& claim);
+  std::string choose(const std::vector<RealSenseInfo>& cameras, Claim& claim, RealSenseInfo& chosen);
+  void keep(RealSenseFrames frames);
 };
 
 RealSenseDevice::RealSenseDevice() : RealSenseDevice(Options{}) {}
 
-RealSenseDevice::RealSenseDevice(Options options) : impl_(std::make_unique<Impl>(std::move(options))) {
+RealSenseDevice::RealSenseDevice(Options options) : impl_(std::make_shared<Impl>(std::move(options))) {
   const std::string& encoding = impl_->options.color_encoding;
   if (encoding != "jpeg" && encoding != "rgb8") throw std::invalid_argument("RealSenseDevice: color_encoding must be jpeg or rgb8, not " + encoding);
 }
@@ -169,267 +102,211 @@ RealSenseDevice::RealSenseDevice(Options options) : impl_(std::make_unique<Impl>
 RealSenseDevice::~RealSenseDevice() { stop(); }
 
 void RealSenseDevice::start() {
-  if (impl_->running.load()) {
-    return;
-  }
-  // If the worker ends with an exception, running=false but the std::thread stays joinable.
-  // Assigning a new thread in that state calls std::terminate, so clean up first.
-  if (impl_->worker.joinable()) {
-    impl_->worker.join();
-    try {
-      impl_->pipeline.stop();
-    } catch (...) {
-      // Already stopped, or the device was unplugged.
-    }
-  }
-  try {
-    rs2::context context;
-    const rs2::device_list devices = context.query_devices();
-    if (devices.size() == 0) {
-      std::fprintf(stderr, "[realsense_srf] RealSense: no device — continuing without camera\n");
-      std::fflush(stderr);
-      return;
-    }
-    rs2::device device = devices[0];
-    if (!impl_->options.serial.empty()) {
-      bool found = false;
-      for (std::size_t index = 0; index < devices.size(); ++index) {
-        const rs2::device candidate = devices[index];
-        if (camera_info(candidate, RS2_CAMERA_INFO_SERIAL_NUMBER) == impl_->options.serial) {
-          device = candidate;
-          found = true;
-          break;
-        }
-      }
-      if (!found) {
-        std::fprintf(stderr, "[realsense_srf] RealSense: device serial=%s not found\n",
-                     impl_->options.serial.c_str());
-        std::fflush(stderr);
-        return;
-      }
-    }
-    impl_->serial = camera_info(device, RS2_CAMERA_INFO_SERIAL_NUMBER);
-    impl_->firmware = camera_info(device, RS2_CAMERA_INFO_FIRMWARE_VERSION);
-    impl_->product = camera_info(device, RS2_CAMERA_INFO_NAME);
-    impl_->usb = camera_info(device, RS2_CAMERA_INFO_USB_TYPE_DESCRIPTOR);
-
-    rs2::config config;
-    if (!impl_->serial.empty()) {
-      config.enable_device(impl_->serial);
-    }
-    if (impl_->options.enable_color) {
-      config.enable_stream(RS2_STREAM_COLOR, impl_->options.color_width, impl_->options.color_height,
-                           RS2_FORMAT_RGB8, impl_->options.fps);
-    }
-    if (impl_->options.enable_depth) {
-      config.enable_stream(RS2_STREAM_DEPTH, impl_->options.width, impl_->options.height,
-                           RS2_FORMAT_Z16, impl_->options.fps);
-    }
-    const rs2::pipeline_profile profile = impl_->pipeline.start(config);
-    if (impl_->options.enable_color) {
-      for (const rs2::sensor& sensor : profile.get_device().query_sensors()) {
-        if (sensor.supports(RS2_OPTION_AUTO_EXPOSURE_PRIORITY)) {
-          sensor.set_option(RS2_OPTION_AUTO_EXPOSURE_PRIORITY, impl_->options.auto_exposure_priority ? 1.0F : 0.0F);
-        }
-      }
-    }
-    {
-      std::lock_guard<std::mutex> lock(impl_->mutex);
-      const auto degrees = [](int pixels, float focal) { return 2.0 * std::atan(pixels / 2.0 / focal) * 180.0 / std::numbers::pi; };
-      impl_->fov = {};
-      impl_->calibration.reset();
-      if (impl_->options.enable_color && impl_->options.enable_depth) {
-        const auto depth = profile.get_stream(RS2_STREAM_DEPTH), color = profile.get_stream(RS2_STREAM_COLOR);
-        const auto pinhole_of = [](const rs2::stream_profile& stream) {
-          const auto k = stream.as<rs2::video_stream_profile>().get_intrinsics();
-          return CameraIntrinsics{k.width, k.height, k.fx, k.fy, k.ppx, k.ppy};
-        };
-        CameraCalibration calibration{pinhole_of(depth), pinhole_of(color), {}};
-        const auto e = depth.get_extrinsics_to(color);  // rotation is column-major
-        for (int row = 0; row < 3; ++row) {
-          for (int column = 0; column < 3; ++column) calibration.color_from_depth.r[row * 3 + column] = e.rotation[column * 3 + row];
-          calibration.color_from_depth.t[row] = e.translation[row];
-        }
-        const auto distortion_of = [](const rs2::stream_profile& stream) {
-          const auto k = stream.as<rs2::video_stream_profile>().get_intrinsics();
-          LensDistortion distortion{rs2_distortion_to_string(k.model)};
-          std::copy(std::begin(k.coeffs), std::end(k.coeffs), std::begin(distortion.coeffs));
-          return distortion;
-        };
-        calibration.depth_distortion = distortion_of(depth), calibration.color_distortion = distortion_of(color);
-        impl_->calibration = calibration;
-      }
-      if (impl_->options.enable_color) {
-        const auto k = profile.get_stream(RS2_STREAM_COLOR).as<rs2::video_stream_profile>().get_intrinsics();
-        impl_->fov.color_h = degrees(k.width, k.fx);
-      }
-      if (impl_->options.enable_depth) {
-        const auto k = profile.get_stream(RS2_STREAM_DEPTH).as<rs2::video_stream_profile>().get_intrinsics();
-        impl_->fov.depth_h = degrees(k.width, k.fx), impl_->fov.depth_v = degrees(k.height, k.fy);
-      }
-      impl_->color_image = {};
-      impl_->depth_image = {};
-      impl_->color_seq = 0;
-      impl_->depth_seq = 0;
-      impl_->color_taken = 0;
-      impl_->depth_taken = 0;
-    }
-    impl_->running.store(true);
-    impl_->worker = std::thread([this] {
-      try {
-        while (impl_->running.load()) {
-          rs2::frameset frames;  // wait_for_frames 는 늦으면 던진다: USB 가 1 초 끊겼다고 카메라 스레드가 영영 끝나면 안 된다
-          if (!impl_->pipeline.try_wait_for_frames(&frames, 1000)) {
-            continue;
-          }
-          const double arrived = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-          bool received = false;
-          if (impl_->options.enable_color) {
-            if (const rs2::frame color = frames.get_color_frame()) {
-              // Always the newest frame, taken or not: keeping an untaken one handed out an old scene first
-              // when a stream was switched back on (enable_color/enable_depth) or the node came later than start().
-              // Encoding/decimation is done by this worker, not by the consumer (SensorManager).
-              auto image = make_color_image(color, impl_->options.color_decimation, impl_->options.color_encoding, impl_->options.jpeg_quality);
-              std::lock_guard<std::mutex> lock(impl_->mutex);
-              ++impl_->color_frames;
-              impl_->color_time = Clock::now();
-              if (image) {
-                image->stamp = frame_seconds(color, arrived);
-                impl_->color_image = std::move(*image);
-                ++impl_->color_seq;
-              }
-              received = true;
-            }
-          }
-          if (impl_->options.enable_depth) {
-            if (const rs2::frame depth = frames.get_depth_frame()) {
-              auto image = make_depth_image(depth, impl_->options.depth_decimation);
-              std::lock_guard<std::mutex> lock(impl_->mutex);
-              ++impl_->depth_frames;
-              impl_->depth_time = Clock::now();
-              if (image) {
-                image->stamp = frame_seconds(depth, arrived);
-                impl_->depth_image = std::move(*image);
-                ++impl_->depth_seq;
-              }
-              received = true;
-            }
-          }
-          if (received) {
-            std::lock_guard<std::mutex> lock(impl_->mutex);
-            ++impl_->frames;
-          }
-        }
-      } catch (const rs2::error& error) {
-        if (impl_->running.load()) {
-          std::fprintf(stderr, "[realsense_srf] RealSense: %s\n", error.what());
-          std::fflush(stderr);
-        }
-        impl_->running.store(false);
-      }
-    });
-
-    std::printf(
-        "[realsense_srf] RealSense: %s serial=%s fw=%s stream color=%dx%d@%d depth=%dx%d@%d "
-        "-> publish color=%dx%d depth=%dx%d\n",
-        impl_->product.empty() ? "D400" : impl_->product.c_str(), impl_->serial.c_str(),
-        impl_->firmware.c_str(), impl_->options.color_width, impl_->options.color_height,
-        impl_->options.fps, impl_->options.width, impl_->options.height, impl_->options.fps,
-        impl_->options.color_width / std::max(1, impl_->options.color_decimation),
-        impl_->options.color_height / std::max(1, impl_->options.color_decimation),
-        impl_->options.width / std::max(1, impl_->options.depth_decimation),
-        impl_->options.height / std::max(1, impl_->options.depth_decimation));
-    std::fflush(stdout);
-  } catch (const rs2::error& error) {
-    std::fprintf(stderr, "[realsense_srf] RealSense start failed: %s\n", error.what());
-    std::fflush(stderr);
-    impl_->running.store(false);
-  } catch (const std::exception& error) {
-    std::fprintf(stderr, "[realsense_srf] RealSense start failed: %s\n", error.what());
-    std::fflush(stderr);
-    impl_->running.store(false);
-  }
+  std::unique_lock<std::mutex> lock(impl_->mutex);
+  if (impl_->session) return;
+  const auto session = std::make_shared<Impl::Session>();
+  session->worker = std::thread([impl = impl_, session] { impl->work(*session); });
+  impl_->session = session;
+  if (impl_->waiting_since == Clock::time_point{}) impl_->waiting_since = Clock::now();
+  // The caller may ask for the calibration right away
+  impl_->changed.wait_for(lock, realsense_times.open, [&] { return session->tried || session->stop; });
 }
 
 void RealSenseDevice::stop() {
-  if (!impl_) {
-    return;
+  std::unique_lock<std::mutex> lock(impl_->mutex);
+  const auto session = std::exchange(impl_->session, nullptr);
+  if (!session) return;
+  session->stop = true;
+  impl_->running = false;
+  impl_->color_image = {}, impl_->depth_image = {};  // no old frame after a later start()
+  impl_->changed.notify_all();
+  const bool done = impl_->changed.wait_for(lock, realsense_times.leave, [&] { return session->done; });
+  lock.unlock();
+  if (done) {
+    session->worker.join();
+  } else {
+    session->worker.detach();  // still inside librealsense: it closes the camera when it comes back; until then its Claim keeps the next start() away from it
   }
-  impl_->running.store(false);
-  if (impl_->worker.joinable()) {
+}
+
+void RealSenseDevice::Impl::work(Session& me) {
+  Claim claim;  // held until the camera is closed
+  std::unique_ptr<RealSenseLink> link;
+  std::unique_lock<std::mutex> lock(mutex);
+  while (!me.stop) {
+    lock.unlock();
+    std::string why;
+    bool failed = false;
     try {
-      impl_->pipeline.stop();
-    } catch (...) {
-      // Already stopped, or the device was unplugged.
+      if (!link) link = make_realsense_link(options);
+      why = stream(me, *link, claim);
+    } catch (const std::exception& error) {
+      why = error.what();
+      failed = true;
     }
-    impl_->worker.join();
+    lock.lock();
+    if (me.stop) break;
+    running = false;
+    color_image = {}, depth_image = {};
+    if (waiting_since == Clock::time_point{}) {
+      lost = true;
+      waiting_since = std::max(color_time, depth_time);
+    }
+    if (why != trouble) say(why + (lost ? " - looking for the camera every second" : " - trying again every second"));
+    trouble = std::move(why);
+    me.tried = true;
+    changed.notify_all();
+    if (failed) {  // start over with everything new; closing may take long, so not under the lock and not before the loss is told
+      lock.unlock();
+      link.reset();
+      claim.release();
+      lock.lock();
+    }
+    changed.wait_for(lock, realsense_times.retry, [&] { return me.stop; });
   }
-  // Even if take_* is called late after a disconnect, don't hand out stale frames.
-  std::lock_guard<std::mutex> lock(impl_->mutex);
-  impl_->color_image = {};
-  impl_->depth_image = {};
+  lock.unlock();
+  link.reset();
+  claim.release();
+  lock.lock();
+  me.done = true;
+  changed.notify_all();
 }
 
-void RealSenseDevice::connect() {
-  if (!is_connected()) {
-    start();
+// Finds the camera, opens it and reads it until stop(). Returns why there is no camera to open; throws when it fails or stops sending
+std::string RealSenseDevice::Impl::stream(Session& me, RealSenseLink& link, Claim& claim) {
+  RealSenseInfo chosen;
+  if (std::string why = choose(link.list(), claim, chosen); !why.empty()) return why;
+  RealSenseLens opened = link.open(chosen.serial);
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (me.stop) return {};
+    if (lens.calibration && lens.calibration != opened.calibration) say("the calibration is another one than before - using the new one");
+    lens = std::move(opened);
+    info = chosen;
+    running = true;
+    me.tried = true;
+    changed.notify_all();
+  }
+  const auto size = [this](int width, int height) { return std::to_string(width) + "x" + std::to_string(height) + "@" + std::to_string(options.fps); };
+  say((chosen.product.empty() ? "D400" : chosen.product) + " fw=" + chosen.firmware + " open, color " + size(options.color_width, options.color_height) +
+      " depth " + size(options.width, options.height) + ", USB " + (chosen.usb.empty() ? "?" : chosen.usb) +
+      (chosen.usb.starts_with("2") ? " - USB 2: depth may not arrive, use a USB 3 port and cable" : ""));
+  auto last = Clock::now();
+  auto patience = realsense_times.first_frame;
+  for (;;) {
+    auto frames = link.poll();
+    std::unique_lock<std::mutex> lock(mutex);
+    if (me.stop) return {};
+    if (frames && (frames->color || frames->depth)) {
+      keep(std::move(*frames));
+      last = Clock::now();
+      patience = realsense_times.silent;
+    } else if (Clock::now() - last > patience) {
+      throw std::runtime_error(std::string("the camera sends no frames") + (chosen.usb.starts_with("2") ? " - it is on USB 2, use a USB 3 port and cable" : ""));
+    } else {
+      changed.wait_for(lock, std::chrono::milliseconds(5), [&] { return me.stop; });
+    }
   }
 }
 
-void RealSenseDevice::disconnect() {
-  if (is_connected()) {
-    stop();
+// (its own lock) Claims the camera to open; returns why there is none
+std::string RealSenseDevice::Impl::choose(const std::vector<RealSenseInfo>& cameras, Claim& claim, RealSenseInfo& chosen) {
+  std::string wanted = options.serial;
+  bool only = !wanted.empty();
+  if (!only) {
+    std::lock_guard<std::mutex> lock(mutex);
+    wanted = info.serial;
+    only = !wanted.empty() && Clock::now() - waiting_since < realsense_times.other;
   }
+  const auto same = std::find_if(cameras.begin(), cameras.end(), [&](const RealSenseInfo& camera) { return camera.serial == wanted; });
+  if (!wanted.empty() && same != cameras.end()) {
+    if (claim.take(same->serial)) {
+      chosen = *same;
+      return {};
+    }
+    if (only) return "this camera is in use by another RealSenseDevice";
+  }
+  for (const RealSenseInfo& camera : cameras) {
+    if (only || !claim.take(camera.serial)) continue;
+    chosen = camera;
+    return {};
+  }
+  return cameras.empty() ? "no camera on USB - plug it in" : only ? "this camera is not on USB (another one is) - plug it in" : "every camera on USB is in use";
 }
+
+// (mutex)
+void RealSenseDevice::Impl::keep(RealSenseFrames set) {
+  // Always the newest frame, taken or not: keeping an untaken one handed out an old scene first
+  // when a stream was switched back on (enable_color/enable_depth) or the node came later than start().
+  const auto store = [](std::optional<RealSenseImage>& from, RealSenseImage& to, double& stamp, std::uint64_t& count, Clock::time_point& time) {
+    if (!from) return;
+    ++count;
+    time = Clock::now();
+    // A camera that was opened again measures its clock anew: its first stamps may lie before the last ones. More than 5 s = the computer's clock was set back
+    if (from->stamp <= stamp && stamp - from->stamp < 5.0) return;
+    stamp = from->stamp;
+    to = std::move(*from);
+  };
+  store(set.color, color_image, color_stamp, color_frames, color_time);
+  store(set.depth, depth_image, depth_stamp, depth_frames, depth_time);
+  ++frames;
+  if (waiting_since == Clock::time_point{}) return;
+  if (lost) say("the camera is back (reconnected: " + std::to_string(++reconnects) + ")");
+  lost = false;
+  waiting_since = {};
+  trouble.clear();
+}
+
+void RealSenseDevice::connect() { start(); }
+
+void RealSenseDevice::disconnect() { stop(); }  // also while it looks for the camera
 
 bool RealSenseDevice::is_connected() const {
-  return impl_ && impl_->running.load();
+  std::lock_guard<std::mutex> lock(impl_->mutex);
+  return impl_->running;
 }
 
 std::optional<RealSenseImage> RealSenseDevice::take_color() {
   std::lock_guard<std::mutex> lock(impl_->mutex);
-  if (impl_->color_image.data.empty() || impl_->color_seq == impl_->color_taken) {
-    return std::nullopt;
-  }
-  impl_->color_taken = impl_->color_seq;
+  if (impl_->color_image.data.empty()) return std::nullopt;
   return std::exchange(impl_->color_image, RealSenseImage{});
 }
 
 std::optional<RealSenseImage> RealSenseDevice::take_depth() {
   std::lock_guard<std::mutex> lock(impl_->mutex);
-  if (impl_->depth_image.data.empty() || impl_->depth_seq == impl_->depth_taken) {
-    return std::nullopt;
-  }
-  impl_->depth_taken = impl_->depth_seq;
+  if (impl_->depth_image.data.empty()) return std::nullopt;
   return std::exchange(impl_->depth_image, RealSenseImage{});
 }
 
 RealSenseDevice::FieldsOfView RealSenseDevice::fields_of_view() const {
   std::lock_guard<std::mutex> lock(impl_->mutex);
-  return impl_->fov;
+  return impl_->lens.fov;
 }
 
 std::optional<CameraCalibration> RealSenseDevice::calibration() const {
   std::lock_guard<std::mutex> lock(impl_->mutex);
-  return impl_->calibration;
+  return impl_->lens.calibration;
 }
 
 RealSenseStats RealSenseDevice::stats() const {
-  RealSenseStats result;
-  if (!impl_) {
-    return result;
-  }
   std::lock_guard<std::mutex> lock(impl_->mutex);
-  result.running = impl_->running.load();
-  result.frames = impl_->frames;
-  result.color_frames = impl_->color_frames;
-  result.depth_frames = impl_->depth_frames;
-  result.color_age = seconds_since(impl_->color_time);
-  result.depth_age = seconds_since(impl_->depth_time);
-  result.serial = impl_->serial;
-  result.firmware = impl_->firmware;
-  result.product = impl_->product;
-  result.usb = impl_->usb;
+  const Impl& s = *impl_;
+  RealSenseStats result;
+  const bool waiting = s.waiting_since != Clock::time_point{};
+  result.running = s.running;
+  result.state = !s.session ? RealSenseState::Stopped : !waiting ? RealSenseState::Streaming : s.lost ? RealSenseState::Lost : RealSenseState::Starting;
+  if (s.session) result.waiting = seconds_since(s.waiting_since);
+  result.reconnects = s.reconnects;
+  result.trouble = s.trouble;
+  result.frames = s.frames;
+  result.color_frames = s.color_frames;
+  result.depth_frames = s.depth_frames;
+  result.color_age = seconds_since(s.color_time);
+  result.depth_age = seconds_since(s.depth_time);
+  result.serial = s.info.serial;
+  result.firmware = s.info.firmware;
+  result.product = s.info.product;
+  result.usb = s.info.usb;
   return result;
 }
 

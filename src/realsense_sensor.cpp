@@ -111,14 +111,24 @@ void RealSenseSensor::update_rates(double time) {
 
 void RealSenseSensor::publish_diagnostics(double time) {
   const RealSenseStats stats = device_.stats();
-  if (stats.serial.empty() && !stats.running) {
+  if (stats.state == RealSenseState::Unknown && stats.serial.empty() && !stats.running) {
     return;  // No diagnostics when the configuration has no camera at all.
   }
   srf_engine::msgs::DiagnosticStatus status;
   status.name = "RealSense D435";
   status.hardware_id = stats.serial;
   const bool fresh = stats.color_age <= 2.0 || stats.depth_age <= 2.0;
-  if (!stats.running) {
+  const std::string looking = " - looking for it (" + fixed(stats.waiting, 0) + " s)" + (stats.trouble.empty() ? "" : ": " + stats.trouble);
+  if (stats.state == RealSenseState::Stopped) {
+    status.level = 0;
+    status.message = "stopped on purpose";
+  } else if (stats.state == RealSenseState::Lost) {
+    status.level = 2;
+    status.message = "disconnected" + looking;
+  } else if (stats.state == RealSenseState::Starting) {
+    status.level = 1;
+    status.message = "starting" + (stats.trouble.empty() ? "" : looking);
+  } else if (!stats.running) {
     status.level = 2;
     status.message = "disconnected";
   } else if (!fresh) {
@@ -127,8 +137,15 @@ void RealSenseSensor::publish_diagnostics(double time) {
   } else {
     status.level = 0;
     status.message = "streaming";
+    if (stats.reconnects > 0) status.message += " (reconnected: " + std::to_string(stats.reconnects) + ")";
   }
+  if (status.level == 0 && stats.running && stats.usb.starts_with("2")) status.message += " - USB 2: depth may not arrive, use a USB 3 port and cable";
+  constexpr const char* kStates[] = {"-", "starting", "streaming", "lost", "stopped"};  // RealSenseState
   status.values = {
+      {"state", kStates[static_cast<int>(stats.state)]},
+      {"waiting", fixed(stats.waiting, 1)},
+      {"reconnects", std::to_string(stats.reconnects)},
+      {"usb", stats.usb.empty() ? "-" : stats.usb},
       {"serial", stats.serial.empty() ? "-" : stats.serial},
       {"firmware", stats.firmware.empty() ? "-" : stats.firmware},
       {"frames", std::to_string(stats.frames)},

@@ -43,4 +43,12 @@ SRF_TEST(realsense_screen_shows_device_values) {
   CHECK(drive.shows("색           30.0 fps · 나이 0.03 s"));
   CHECK(drive.shows("장치         serial 123456 · fw 5.13"));
   CHECK(drive.shows("SHOULD_NOT_SHOW") == false);
+
+  array.status[1].message = "disconnected - looking for it (12 s): no camera on USB - plug it in";  // the driver's own words, whole
+  for (int i = 0; i < 100 && !drive.shows("disconnected"); ++i) {
+    robot.publish(srf_engine::DIAGNOSTICS_TOPIC_NAME, array);
+    std::this_thread::sleep_for(10ms);
+    drive.draw();
+  }
+  CHECK(drive.shows("RealSense D435  disconnected - looking for it (12 s): no camera on USB - plug it in"));
 }

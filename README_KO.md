@@ -165,7 +165,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 - **첫 configure 가 `srf_engine` 에서 멈추거나 실패함** — GitHub 에서 srf-engine 을 clone 하는 중입니다. 네트워크/프록시를 확인하거나, 이 저장소 옆에 직접 clone 한 뒤 (`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`) 다시 configure 하세요.
 - **`Could NOT find JPEG`** — `jpeg-turbo` (macOS) / `libjpeg-dev` (Ubuntu) 를 설치하세요. Homebrew 가 아닌 CMake 를 쓴다면 `-DCMAKE_PREFIX_PATH="$(brew --prefix jpeg-turbo)"` 도 넘기세요.
 - **`librealsense2 not found — device disabled`** — SDK 가 없으면 정상입니다. CMake 와 pkg-config 가 찾지 않는 곳에 설치돼 있다면 `-DREALSENSE_SRF_LIBREALSENSE_ROOT=/path/to/prefix` 를 넘기세요.
-- **카메라가 시작되지 않음 (시작 시 로그에 남음)** — 요청한 스트림 크기/주기를 카메라가 지원하지 않습니다. `RealSenseDevice::Options` 를 바꾸세요 (아래 참고).
+- **카메라가 시작되지 않음 (까닭은 로그와 `diagnostics` 에)** — 대개 요청한 스트림 크기/주기를 카메라나 USB 2 연결이 지원하지 않는 것입니다. `RealSenseDevice::Options` 를 바꾸세요 (아래 참고). 드라이버는 1초마다 다시 시도합니다.
 - **컴파일러나 CMake 버전을 바꾼 뒤 이상한 오류가 남** — 새 빌드 디렉터리로 configure 하거나 `build/` 를 지우세요.
 - **빌드 중 머신이 극도로 느려지거나 컴파일러가 강제 종료됨** — 기본 Makefile 생성기에서 숫자 없이 `-j` 를 쓰면 모든 컴파일 작업을 한꺼번에 시작합니다. 그래서 여기 빌드 명령은 `-j 4` 로 적혀 있습니다. 코어와 RAM 이 더 많으면 숫자를 올리거나 (작업당 약 1 GB), 알아서 적당한 수를 고르는 `-G Ninja` 로 configure 하세요.
 
@@ -222,7 +222,27 @@ context.sensors().start();
 | `color_decimation` | `1` | 추가 color decimation 배수. |
 | `depth_decimation` | `4` | depth decimation 배수 (640×480 → 160×120). |
 | `enable_color`, `enable_depth` | `true` | 스트림 끄기. |
-| `serial` | `""` | 시리얼 번호로 장치 선택. 비우면 첫 번째 장치. |
+| `serial` | `""` | 시리얼 번호로 장치 선택. 비우면 이 프로세스의 다른 `RealSenseDevice` 가 안 쓰는 첫 번째 장치. |
+
+### 뽑았다 다시 꽂기
+
+`RealSenseDevice` 는 카메라를 스스로 다시 엽니다. 앱은 할 일이 없습니다. 켤 때 카메라가 없거나, 켜지지 않거나, 뽑히거나, 2초 동안 아무것도 안 오면 `stop()` 할 때까지 1초마다 찾습니다:
+
+- `serial` 이 있으면 그 카메라만 씁니다. 없으면 쓰던 카메라를 기다리고, 10초가 지나면 이 프로세스의 다른 `RealSenseDevice` 가 안 쓰는 아무 카메라나 씁니다.
+- 옛 영상은 내지 않고, 프레임 수는 이어서 세며, 시각은 뒤로 가지 않습니다 (컴퓨터 시계를 5초 넘게 뒤로 맞춘 때만 빼고). 보정값은 다시 읽고, `RealSenseNode` 는 다음 영상부터 새 값을 씁니다.
+- `stop()` 과 `disconnect()` 는 찾는 것도 멈추며, librealsense 가 카메라를 여는 중이어도 2초 안에 돌아옵니다. 그 스레드는 혼자 끝나고, 다음 `start()` 는 그것이 끝나면 카메라를 얻습니다.
+- `start()` 는 첫 시도가 끝나면 돌아오므로, 카메라가 있으면 바로 `calibration()` 을 읽을 수 있습니다.
+
+지금 어떤지는 `diagnostics` (모든 뷰어의 상태 줄) 에 나오고, 값에 `state`, `waiting` (프레임이 없는 지 몇 초), `reconnects`, `usb` 가 있습니다:
+
+| `state` | 수준 | 메시지 |
+|---|---|---|
+| `starting` (켜는 중) | 경고 | `starting`, 또는 `starting - looking for it (12 s): no camera on USB - plug it in` |
+| `streaming` (나옴) | 정상 | `streaming`, 다시 붙은 뒤에는 `streaming (reconnected: 2)` |
+| `lost` (빠짐) | 오류 | `disconnected - looking for it (12 s): …` 와 까닭 |
+| `stopped` (일부러 쉼) | 정상 | `stopped on purpose` |
+
+USB 2 포트나 케이블이면 메시지 끝에 `USB 2: depth may not arrive, use a USB 3 port and cable` 이 붙습니다. 가짜 카메라로 시험했고, 진짜 카메라가 얼마나 빨리 돌아오는지는 아직 재지 않았습니다.
 
 ### CMake 옵션
 
@@ -236,7 +256,7 @@ context.sensors().start();
 
 ## 현재 한계
 
-- 스트림 프로파일은 설정한 그대로 요청합니다. 카메라가 그 크기/주기를 지원하지 않으면 시작이 실패하고 (로그에 남음) 로봇은 카메라 없이 돌아갑니다. `realsense-ros` 처럼 가장 가까운 지원 프로파일로 대체하는 기능은 계획 중입니다.
+- 스트림 프로파일은 설정한 그대로 요청합니다. 카메라가 그 크기/주기를 지원하지 않으면 시작이 실패하고 (로그에 남고 1초마다 다시 시도) 로봇은 카메라 없이 돌아갑니다. `realsense-ros` 처럼 가장 가까운 지원 프로파일로 대체하는 기능은 계획 중입니다.
 - intrinsics 는 아직 publish 하지 않습니다. 소비자들 (그리고 `DepthProcessorNode`) 은 화각(field-of-view) 기반 카메라 모델을 씁니다. 장치에서 읽어 오는 기능은 계획 중입니다.
 
 ## 뷰어 플러그인

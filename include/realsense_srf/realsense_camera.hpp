@@ -22,8 +22,20 @@ struct RealSenseImage {
   double stamp = 0.0;
 };
 
+enum class RealSenseState {
+  Unknown,    // the camera does not say (simulators): running and the frame ages tell
+  Starting,   // no frame has come yet
+  Streaming,
+  Lost,       // frames came and stopped: it is looking for the camera
+  Stopped,    // on purpose
+};
+
 struct RealSenseStats {
-  bool running = false;
+  bool running = false;  // the camera is open
+  RealSenseState state = RealSenseState::Unknown;
+  double waiting = 0.0;          // s without frames (Starting, Lost)
+  std::uint64_t reconnects = 0;  // how often it came back after Lost
+  std::string trouble;           // why there are no frames
   std::uint64_t frames = 0;
   std::uint64_t color_frames = 0;
   std::uint64_t depth_frames = 0;
@@ -45,7 +57,7 @@ class RealSenseCamera : public srf_engine::hardware::Hardware {
   [[nodiscard]] virtual std::optional<RealSenseImage> take_color() = 0;
   [[nodiscard]] virtual std::optional<RealSenseImage> take_depth() = 0;
   [[nodiscard]] virtual RealSenseStats stats() const = 0;
-  // The unit's own calibration, nullopt = none (simulator) or not running: then fields of view and TF are used.
+  // The unit's own calibration, nullopt = none (simulator) or no camera was open yet: then fields of view and TF are used.
   // An ideal pinhole put the colour of a real D435 1.2° beside its shape: 4 cm at 2 m, and the SLAM heading drifted by 18° over 100 m.
   [[nodiscard]] virtual std::optional<CameraCalibration> calibration() const { return std::nullopt; }
 };
