@@ -288,7 +288,7 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 
 렌더러로 `realsense_srf::RealSenseCamera` 를 구현하고 (`RealSenseImage` 에 JPEG/RGB color 와 16UC1 depth 를 채우고, `stamp` 를 렌더 시각으로 설정), 그 참조를 같은 `RealSenseNode` 에 넘기세요 (`RealSenseNode node(context, my_sim_camera);` — 빌려 쓰는 것이지 소유하지 않음). `align_depth.hpp` 와 `stereo_shadow` 는 시뮬레이션 depth 를 D435 의 depth 처럼 보이게 만드는 데 도움이 됩니다.
 
-`sim/` 에 srf-simulator 용으로 그런 카메라가 있습니다 (`realsense_srf::sim::SimulatedRealSense`). D435 의 depth 잡음은 손에 든 실물 D435 (848×480 을 2 로 솎음, 2026-12-22 녹화) 로 잰 값이고 `DepthModel::d435()` 에 있습니다. 필드를 0 으로 두면 그 효과가 꺼집니다:
+`sim/` 에 srf-simulator 용으로 그런 카메라가 있습니다 (`realsense_srf::sim::SimulatedRealSense`). D435 의 depth 잡음은 손에 든 실물 D435 (848×480 을 2 로 솎음, 2026-12-22 · 23 녹화) 로 잰 값이고 `DepthModel::d435()` 에 있습니다. 필드를 0 으로 두면 그 효과가 꺼집니다:
 
 | 필드 | 값 | 뜻 |
 |---|---|---|
@@ -299,8 +299,11 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 | `edge_band`, `flying_ratio` | 3 px, 0.02 | depth 경계 옆의 값 없는 띠. 그중 조금만 사이 값을 갖습니다 |
 | `hole_ratio` | 0.007 | 평평한 면에 난 작은 구멍의 비율 |
 | `held_ratio`, `held_distance` | 0.2, 5 px | 잡음의 이만큼은 화면이 그만큼 움직일 때까지 장이 바뀌어도 남습니다 |
+| `false_ratio`, `false_size` | 0.02, 7 px | `min_z` 보다 가까운 것과 그 가림 그림자에는 depth 가 없고, 잘못 짝지은 작은 덩어리만 이만큼 흩어집니다 (평균 넓이 `false_size`²). 덩어리마다 `min_z` 와 먼 곳 사이의 아무 depth 하나입니다 |
+| `false_shadow_ratio` | 0.004 | 나머지 것들의 가림 그림자에서 같은 비율 |
+| `false_held_ratio` | 0.4 | 덩어리의 이만큼은 장이 바뀌어도 남습니다 (화면이 `held_distance` 만큼 움직일 때까지) |
 
-화소는 폭 848 스트림 기준이고 `depth_width` 에 맞춰 줄어듭니다. `SimulatedRealSenseOptions::exposure` (실내의 실물 D435 는 0.03 s) 는 카메라가 돌 때 color 영상을 번지게 하고, `auto_exposure_target` 은 밝기가 장면을 따라가게 합니다. 둘 다 기본은 꺼짐입니다. `calibration()` 은 영상을 그린 렌즈 그대로를 줍니다. 어두운 면에 구멍이 더 나는 것은 흉내 내지 않습니다.
+화소는 폭 848 스트림 기준이고 `depth_width` 에 맞춰 줄어듭니다. `SimulatedRealSenseOptions::exposure` (실내의 실물 D435 는 0.03 s) 는 카메라가 돌 때 color 영상을 번지게 하고, `auto_exposure_target` 은 밝기가 장면을 따라가게 합니다. 둘 다 기본은 꺼짐입니다. `calibration()` 은 영상을 그린 렌즈 그대로를 줍니다. `min_z` (14.2 cm) 는 640×360 스트림의 값입니다. 폭 848 스트림은 17 cm 보다 가까운 면을 잃으니, 그것을 흉내 낼 때는 `min_z = 0.169` 로 두세요. 어두운 면과 번들거리는 금속에 구멍이 더 나는 것 (재지 않았습니다) 과, 칠한 벽이 3 m 에서 더 흔들리는 것 (벽 하나에서 잰 값 0.11 m, 시뮬 0.07 m) 은 흉내 내지 않습니다.
 
 ## 디렉터리 구조
 

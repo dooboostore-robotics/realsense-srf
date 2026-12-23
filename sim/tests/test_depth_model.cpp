@@ -52,7 +52,8 @@ struct Error {
   std::vector<bool> valid;
   double sigma = 0.0;
 };
-Error wall_error(const DepthModel& model, const std::vector<srender::Instance>& scene, std::mt19937& rng) {
+Error wall_error(DepthModel model, const std::vector<srender::Instance>& scene, std::mt19937& rng) {
+  model.false_ratio = model.false_shadow_ratio = 0.0;  // the band at the left edge the other eye does not see: not noise of the wall
   const double f = model.depth.fx * realsense_srf::kStereoBaseline * 1000.0;
   const auto depth = shoot(model, scene, &rng);
   Error e{std::vector<double>(depth.size(), 0.0), std::vector<bool>(depth.size(), false)};
@@ -122,7 +123,7 @@ SRF_TEST(depth_noise_all_zero_is_the_rendered_depth_and_the_seed_repeats) {
   auto scene = wall(2.0);
   scene.push_back(box(0.4, 0.4, 0.1, 1.0));
   DepthModel clean = DepthModel::d435();
-  clean.depth_sigma = clean.plain_sigma = clean.disparity_step = clean.flying_ratio = clean.hole_ratio = clean.held_ratio = 0.0;
+  clean.depth_sigma = clean.plain_sigma = clean.disparity_step = clean.flying_ratio = clean.hole_ratio = clean.held_ratio = clean.false_ratio = clean.false_shadow_ratio = 0.0;
   clean.correlation_width = clean.correlation_height = clean.edge_band = 0;
   std::mt19937 rng(42), a(7), b(7), c(8);
   CHECK(shoot(clean, scene, &rng) == shoot(DepthModel::d435(), scene, nullptr));
@@ -199,6 +200,69 @@ SRF_TEST(depth_edges_have_a_band_of_holes_and_flying_pixels) {
   }
   CHECK_EQ(total, holes + flying);
   CHECK_NEAR(model.flying_ratio, static_cast<double>(flying) / total, 0.05);
+}
+
+SRF_TEST(surfaces_too_near_to_match_get_blobs_of_wrong_depth) {
+  const DepthModel model = DepthModel::d435();
+  const auto scene = wall(0.1);  // nearer than min_z everywhere
+  const double limit = model.depth.fx * realsense_srf::kStereoBaseline / model.min_z;  // px
+  std::mt19937 rng(42);
+  int wrong = 0, total = 0, starts = 0;
+  double disparity = 0.0;
+  for (int frame = 0; frame < 40; ++frame) {
+    const auto depth = shoot(model, scene, &rng);
+    for (int v = 0; v < model.depth_height; ++v)
+      for (int u = static_cast<int>(limit) + 1; u < model.depth_width; ++u) {  // further left the other eye's image ends before the limit
+        const auto i = static_cast<std::size_t>(v * model.depth_width + u);
+        ++total;
+        if (depth[i] == 0) continue;
+        CHECK(depth[i] >= model.min_z * 1000.0 && depth[i] <= model.max_z * 1000.0);
+        ++wrong, starts += depth[i - 1] != depth[i];
+        disparity += model.depth.fx * realsense_srf::kStereoBaseline * 1000.0 / depth[i];
+      }
+  }
+  CHECK_NEAR(model.false_ratio, static_cast<double>(wrong) / total, 0.15 * model.false_ratio);
+  CHECK_NEAR(0.5 * limit, disparity / wrong, 0.1 * limit);  // from near to far alike
+  CHECK(wrong > 3 * starts);                                // blobs at one depth, not single pixels
+  DepthModel off = model;
+  off.false_ratio = 0.0;
+  for (const auto mm : shoot(off, scene, &rng)) CHECK_EQ(0, static_cast<int>(mm));
+}
+
+SRF_TEST(wrong_matches_in_the_shadow_are_rare_unless_its_cause_is_too_near) {
+  const DepthModel model = DepthModel::d435();
+  std::mt19937 rng(42);
+  const auto share = [&](double z) {  // of the shadow left of a box whose front face is at z, 2 m before the wall
+    auto scene = wall(z + 2.0);
+    scene.push_back(box(2.0, 0.02, 1.0, z + 0.01));  // from the middle of the image to the right
+    const int edge = static_cast<int>(model.depth.cx), width = static_cast<int>(model.depth.fx * realsense_srf::kStereoBaseline * (1.0 / z - 1.0 / (z + 2.0)));
+    int wrong = 0, total = 0;
+    for (int frame = 0; frame < 60; ++frame) {
+      const auto depth = shoot(model, scene, &rng);
+      for (int v = 0; v < model.depth_height; ++v)
+        for (int u = edge - width + 8; u < edge - 8; ++u) wrong += depth[static_cast<std::size_t>(v * model.depth_width + u)] != 0, ++total;
+    }
+    return static_cast<double>(wrong) / total;
+  };
+  CHECK_NEAR(model.false_shadow_ratio, share(0.2), 0.3 * model.false_shadow_ratio);
+  CHECK_NEAR(model.false_ratio, share(0.13), 0.3 * model.false_ratio);
+}
+
+SRF_TEST(part_of_the_wrong_matches_stays_while_the_camera_is_still) {
+  const DepthModel model = DepthModel::d435();
+  const auto scene = wall(0.1);
+  std::mt19937 rng(42);
+  realsense_srf::sim::HeldNoise held;
+  const auto shot = [&](double x) { return realsense_srf::sim::render_depth(model, realsense_srf::sim::depth_camera(model, srender::Pose::translation(x, 0.0, 0.0)), scene, {}, {}, &rng, &held); };
+  int both_still = 0, both_moved = 0, still = 0, moved = 0;
+  constexpr int kRounds = 40;
+  for (int i = 0; i < kRounds; ++i) {
+    const auto first = shot(0.0), second = shot(0.0), third = shot(0.3);  // 0.3 m = 51 px of the 848-wide stream
+    for (std::size_t p = 0; p < first.size(); ++p) still += first[p] != 0, moved += second[p] != 0, both_still += first[p] != 0 && first[p] == second[p], both_moved += second[p] != 0 && second[p] == third[p];
+  }
+  CHECK_NEAR(model.false_held_ratio, static_cast<double>(both_still) / still, 0.08);
+  CHECK_NEAR(0.0, static_cast<double>(both_moved) / moved, 0.02);
+  CHECK_NEAR(model.false_ratio, static_cast<double>(moved) / (kRounds * model.depth_width * model.depth_height), 0.15 * model.false_ratio);  // the staying ones do not add up
 }
 
 SRF_TEST(mount_error_and_body_tilt_move_the_rendered_camera) {

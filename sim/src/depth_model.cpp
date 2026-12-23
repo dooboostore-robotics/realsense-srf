@@ -105,6 +105,33 @@ std::vector<float> edge_mix(const std::vector<float>& disparity, int width, int 
   return mix;
 }
 
+// Disparity of the wrong matches, 0 elsewhere. `unmatched`: at each pixel without a right match the share of such pixels that gets a wrong one, 0 = not such a pixel.
+// `matches`: the blobs of the last frame, each stays with probability `keep`; becomes those of this frame
+std::vector<float> false_matches(const std::vector<float>& unmatched, int width, int height, double size, double max_disparity, double keep, std::vector<FalseMatch>& matches, std::mt19937& rng) {
+  std::uniform_real_distribution<double> uniform;
+  std::erase_if(matches, [&](const FalseMatch&) { return uniform(rng) >= keep; });
+  const double area = std::max(1.0, size * size);
+  for (int v = 0; v < height; ++v)
+    for (int u = 1; u < width; ++u) {  // the other eye sees nothing left of its column 0: no disparity above u
+      const float share = unmatched[static_cast<std::size_t>(v * width + u)];
+      if (share > 0.0F && uniform(rng) < share * (1.0 - keep) / area) {
+        const double blob = -area * std::log(1.0 - uniform(rng));
+        matches.push_back({u, v, blob, uniform(rng) * std::min<double>(u, max_disparity)});
+      }
+    }
+  std::vector<float> out(unmatched.size(), 0.0F);
+  for (const auto& m : matches) {
+    const double square = m.area / 3.14159265358979323846;
+    const int r = static_cast<int>(std::sqrt(square));
+    for (int v = std::max(0, m.v - r); v <= std::min(height - 1, m.v + r); ++v)
+      for (int u = std::max(0, m.u - r); u <= std::min(width - 1, m.u + r); ++u) {
+        const auto i = static_cast<std::size_t>(v * width + u);
+        if (unmatched[i] > 0.0F && (u - m.u) * (u - m.u) + (v - m.v) * (v - m.v) <= square) out[i] = static_cast<float>(m.disparity);
+      }
+  }
+  return out;
+}
+
 }  // namespace
 
 void set_intrinsics(srf_simulator::render::Camera& camera, const Intrinsics& k) {
@@ -126,6 +153,9 @@ DepthModel DepthModel::d435() {
   m.edge_band = 3, m.flying_ratio = 0.02;  // 181941 · 182236, edges with a clean near and far side
   m.hole_ratio = 0.007;                    // 181941 · 182236, plain surfaces at 1–6 m
   m.held_ratio = 0.2, m.held_distance = 5.0;  // 181941 · 182236 (painted walls, held still); the distance from 134810
+  // 20261223-134922, a hand in front of a still camera (the 8 frames up to 18.68 s 0.017, the next 8 0.025; without the blobs at the edge of the range about a third less): the 848-wide stream loses it below 17 cm (126 px of disparity).
+  m.false_ratio = 0.02, m.false_size = 7.0, m.false_held_ratio = 0.4;
+  m.false_shadow_ratio = 0.004;  // the shadow beside the same hand at 18–25 cm: 0.003 before 18.1 s, 0.006 after 19.2 s
   return m;
 }
 
@@ -167,23 +197,27 @@ std::vector<std::uint16_t> render_depth(const DepthModel& model, const srf_simul
   const double scale = camera.width / 848.0;
   const auto pixels = [scale](int native) { return static_cast<int>(std::lround(native * scale)); };
   const double step = model.disparity_step * scale;
-  std::vector<float> noise, mix, texture;
-  double flying_above = 0.0, hole_below = 0.0;
+  std::vector<float> noise, mix, texture, unmatched, wrong;
+  double flying_above = 0.0, hole_below = 0.0, still = 0.0;  // still: 1 = the image has not moved since the last frame, 0 = far or no last frame
   if (rng != nullptr) {
+    if (held != nullptr && held->world_from_optical) {
+      const auto moved = held->world_from_optical->inverse() * camera.world_from_optical;
+      const double angle = std::acos(std::clamp((moved.r[0][0] + moved.r[1][1] + moved.r[2][2] - 1.0) / 2.0, -1.0, 1.0));
+      constexpr double kDistance = 2.5;  // m: the usual depth of a room, turns the camera's shift into image motion
+      const double flow = (angle + std::hypot(moved.t.x, moved.t.y, moved.t.z) / kDistance) * camera.fx / scale;
+      still = std::exp(-flow / model.held_distance);
+    }
+    if (held != nullptr) held->world_from_optical = camera.world_from_optical;
     noise = matching_noise(camera.width, camera.height, pixels(model.correlation_width), pixels(model.correlation_height), *rng);
     if (held != nullptr && model.held_ratio > 0.0) {
       auto fresh = matching_noise(camera.width, camera.height, pixels(model.correlation_width), pixels(model.correlation_height), *rng);
       if (held->field.size() == fresh.size()) {
-        const auto moved = held->world_from_optical.inverse() * camera.world_from_optical;
-        const double angle = std::acos(std::clamp((moved.r[0][0] + moved.r[1][1] + moved.r[2][2] - 1.0) / 2.0, -1.0, 1.0));
-        constexpr double kDistance = 2.5;  // m: the usual depth of a room, turns the camera's shift into image motion
-        const double flow = (angle + std::hypot(moved.t.x, moved.t.y, moved.t.z) / kDistance) * camera.fx / scale;
-        const double keep = std::exp(-flow / model.held_distance), renew = std::sqrt(1.0 - keep * keep);
-        for (std::size_t i = 0; i < fresh.size(); ++i) fresh[i] = static_cast<float>(keep * held->field[i] + renew * fresh[i]);
+        const double renew = std::sqrt(1.0 - still * still);
+        for (std::size_t i = 0; i < fresh.size(); ++i) fresh[i] = static_cast<float>(still * held->field[i] + renew * fresh[i]);
       }
       const double stays = std::sqrt(model.held_ratio), changes = std::sqrt(1.0 - model.held_ratio);
       for (std::size_t i = 0; i < noise.size(); ++i) noise[i] = static_cast<float>(changes * noise[i] + stays * fresh[i]);
-      held->field = std::move(fresh), held->world_from_optical = camera.world_from_optical;
+      held->field = std::move(fresh);
     }
     if (model.plain_sigma > 0.0) texture = fine_texture(frame.rgb, camera.width, camera.height, std::max(1, pixels(4)), std::max(1, pixels(10)));
     flying_above = normal_tail(model.flying_ratio), hole_below = -normal_tail(model.hole_ratio);
@@ -193,13 +227,37 @@ std::vector<std::uint16_t> render_depth(const DepthModel& model, const srf_simul
       mix = edge_mix(disparity, camera.width, camera.height, pixels(model.edge_band));
     }
   }
+  const bool wrong_matches = rng != nullptr && model.false_size > 0.0 && (model.false_ratio > 0.0 || model.false_shadow_ratio > 0.0);
+  std::vector<double> in_reach;  // the scene without what is too near. Its shadow gets fewer wrong matches: the right one wins that place in the other eye
+  if (wrong_matches) {
+    unmatched.assign(raw.size(), 0.0F);
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+      if (raw[i] <= 0.0) continue;
+      const bool too_near = raw[i] < model.min_z * 1000.0;
+      unmatched[i] = static_cast<float>(too_near ? model.false_ratio : model.false_shadow_ratio);
+      if (too_near && in_reach.empty()) in_reach = raw;
+      if (too_near) in_reach[i] = 0.0;
+    }
+  }
   if (model.stereo_shadow) realsense_srf::stereo_shadow(raw, camera.width, camera.height, camera.fx);
+  if (wrong_matches) {
+    if (model.stereo_shadow && !in_reach.empty()) realsense_srf::stereo_shadow(in_reach, camera.width, camera.height, camera.fx);
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+      if (raw[i] >= model.min_z * 1000.0) unmatched[i] = 0.0F;  // matched
+      else if (!in_reach.empty() && in_reach[i] > 0.0) unmatched[i] = static_cast<float>(model.false_ratio);  // in the shadow of something too near
+    }
+    std::vector<FalseMatch> once;
+    wrong = false_matches(unmatched, camera.width, camera.height, model.false_size * scale, pixel_mm / (model.min_z * 1000.0), model.false_held_ratio * still, held != nullptr ? held->false_matches : once, *rng);
+  }
   const double sigma = model.depth_sigma * camera.fx * kStereoBaseline, plain = model.plain_sigma * camera.fx * kStereoBaseline;  // px
   const auto in_range = [&model](double mm) { return mm >= model.min_z * 1000.0 && mm <= model.max_z * 1000.0; };
   std::vector<std::uint16_t> out(raw.size(), 0);
   for (std::size_t i = 0; i < raw.size(); ++i) {
     double millimeters = raw[i];
-    if (rng != nullptr) {
+    if (!wrong.empty() && wrong[i] > 0.0F) {
+      const double disparity = step > 0.0 ? std::round(wrong[i] / step) * step : wrong[i];
+      millimeters = disparity > 0.0 ? pixel_mm / disparity : 0.0;
+    } else if (rng != nullptr) {
       double disparity = millimeters > 0.0 ? pixel_mm / millimeters : 0.0;
       if (!mix.empty() && mix[i] > 0.0F) disparity = noise[i] > flying_above ? mix[i] : 0.0;
       if (disparity <= 0.0 || noise[i] < hole_below) continue;

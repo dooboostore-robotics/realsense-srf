@@ -3,6 +3,7 @@
 // that applies them: min/max Z → 0, stereo shadow, and matching noise added to the disparity (so depth error grows with
 // distance²) that is smooth across neighbouring pixels — averaging nearby points does not remove it.
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -33,6 +34,10 @@ struct DepthModel {
   double held_ratio = 0.0;                            // share of the noise variance that stays from frame to frame while the image does not move
   double held_distance = 1.0;                         // image motion after which that part has changed (falls to 1/e)
   double hole_ratio = 0.0;                            // share of pixels without a match, in blobs of the matching window
+  double false_ratio = 0.0;                           // share of a surface nearer than min_z, and of its stereo shadow, that gets a wrong match: small blobs, each at one random depth from min_z to far
+  double false_shadow_ratio = 0.0;                    // the same in the stereo shadow of everything else
+  double false_size = 0.0;                            // side of the square with the mean area of those blobs (the areas are spread exponentially)
+  double false_held_ratio = 0.0;                      // share of those blobs that stays from frame to frame while the image does not move (held_distance)
 
   // D435: factory calibration of a real unit (serial 261822074109) at 640x360, Min-Z 14.2 cm (measured 0.1 percentile).
   //   colour 70.4° × 43.3°, depth (left IR) 89.9° × 58.6°.
@@ -41,15 +46,21 @@ struct DepthModel {
   static DepthModel d405();
 };
 
-// What one camera keeps between frames for held_ratio
+struct FalseMatch {  // one blob of false_ratio: a disc in the image, all at one disparity
+  int u, v;
+  double area, disparity;  // px²; px
+};
+
+// What one camera keeps between frames for held_ratio and false_held_ratio
 struct HeldNoise {
   std::vector<float> field;
-  srf_simulator::render::Pose world_from_optical;
+  std::vector<FalseMatch> false_matches;
+  std::optional<srf_simulator::render::Pose> world_from_optical;  // of the last frame
 };
 
 srf_simulator::render::Camera depth_camera(const DepthModel& model, const srf_simulator::render::Pose& world_from_optical);
 
-// Depth only (no supersampling or colour noise) → 16-bit mm (0 = none). With rng, the model's noise (σ = depth_sigma · z², plain_sigma · z² where the image shows no fine texture), disparity steps, edge band and holes. With held, part of the noise stays between calls.
+// Depth only (no supersampling or colour noise) → 16-bit mm (0 = none). With rng, the model's noise (σ = depth_sigma · z², plain_sigma · z² where the image shows no fine texture), disparity steps, edge band, holes and false matches. With held, part of the noise stays between calls.
 std::vector<std::uint16_t> render_depth(const DepthModel& model, const srf_simulator::render::Camera& camera,
                                         const std::vector<srf_simulator::render::Instance>& instances,
                                         const srf_simulator::render::Lighting& lighting, srf_simulator::render::RenderOptions options,

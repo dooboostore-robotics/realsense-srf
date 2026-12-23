@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Simulated RealSense: wrong matches, measured on a real D435 with a hand in front of it. What is nearer than `min_z`, and the stereo shadows, were clean zeros; now small blobs of random depth are scattered there (`DepthModel::false_ratio`, `false_shadow_ratio`, `false_size`, `false_held_ratio`; 0 = off, D405: off, not measured). On for the D435, and the left edge of every image is such a shadow: all noisy D435 depth differs from before for the same seed.
 - `RealSenseDevice` opens the camera again by itself: not there at the start, a start that failed, unplugged, or no frames for 2 s. It used to end for good. The same camera first, no old images, stamps never back, the calibration read again; `stop()` ends the search and returns within 2 s. `disconnect()` stops the search too.
 - `diagnostics` tells starting, streaming, disconnected (looking for it, since when and why), reconnected (how often) and stopped on purpose apart, and says when the camera hangs on USB 2: values `state`, `waiting`, `reconnects`, `usb`; the same in `RealSenseStats`. A camera that is missing from the start is reported now.
 - Two `RealSenseDevice` without a `serial` in one process take two different cameras.

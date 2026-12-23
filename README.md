@@ -288,7 +288,7 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which b
 
 Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand a reference to the same `RealSenseNode` (`RealSenseNode node(context, my_sim_camera);` — borrowed, not owned). `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
 
-`sim/` has such a camera for srf-simulator (`realsense_srf::sim::SimulatedRealSense`). Its D435 depth noise is measured on a real hand-held D435 (848×480 decimated by 2, recordings of 2026-12-22) and lives in `DepthModel::d435()`; each field can be set to 0 to switch that effect off:
+`sim/` has such a camera for srf-simulator (`realsense_srf::sim::SimulatedRealSense`). Its D435 depth noise is measured on a real hand-held D435 (848×480 decimated by 2, recordings of 2026-12-22 and 23) and lives in `DepthModel::d435()`; each field can be set to 0 to switch that effect off:
 
 | Field | Value | Meaning |
 |---|---|---|
@@ -299,8 +299,11 @@ Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseIm
 | `edge_band`, `flying_ratio` | 3 px, 0.02 | pixels without depth next to a depth edge; few of them get a depth in between |
 | `hole_ratio` | 0.007 | share of small holes on plain surfaces |
 | `held_ratio`, `held_distance` | 0.2, 5 px | this share of the noise stays from frame to frame until the image has moved that far |
+| `false_ratio`, `false_size` | 0.02, 7 px | what is nearer than `min_z`, and its stereo shadow, has no depth except small blobs of wrong matches (mean area `false_size`²), each at one random depth between `min_z` and far |
+| `false_shadow_ratio` | 0.004 | the same in the stereo shadow of everything else |
+| `false_held_ratio` | 0.4 | this share of the blobs stays from frame to frame (until the image has moved `held_distance`) |
 
-Pixels are those of the 848-wide stream and scale with `depth_width`. `SimulatedRealSenseOptions::exposure` (0.03 s on a real D435 indoors) smears the color image while the camera turns and `auto_exposure_target` lets its brightness follow the scene; both are off by default. `calibration()` gives the lenses the images are drawn with. More holes on dark surfaces are not simulated.
+Pixels are those of the 848-wide stream and scale with `depth_width`. `SimulatedRealSenseOptions::exposure` (0.03 s on a real D435 indoors) smears the color image while the camera turns and `auto_exposure_target` lets its brightness follow the scene; both are off by default. `calibration()` gives the lenses the images are drawn with. `min_z` (14.2 cm) is that of the 640×360 stream; the 848-wide stream loses surfaces below 17 cm, so set `min_z = 0.169` when you simulate that one. More holes on dark surfaces and on shiny metal are not simulated (not measured), nor is that painted walls at 3 m are noisier (0.11 m measured on one wall, 0.07 m simulated).
 
 ## Layout
 

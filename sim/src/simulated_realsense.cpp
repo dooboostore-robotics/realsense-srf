@@ -270,8 +270,8 @@ std::string SimulatedRealSense::noise_summary() const {
   std::snprintf(buffer, sizeof(buffer), "mount_error=%.1fmm/%.2fdeg", options_.mount_error_m * 1000.0, options_.mount_error_deg);
   const std::string mount = buffer;  // applies without noise too
   if (!options_.noisy) return "off " + mount;
-  std::snprintf(buffer, sizeof(buffer), "depth sigma=%.1fmm correlation=%dx%dpx disparity_step=%.4fpx edge_band=%dpx flying=%.2f holes=%.4f %s %ux%u@%.0fHz",
-                m.depth_sigma * 1000.0, m.correlation_width, m.correlation_height, m.disparity_step, m.edge_band, m.flying_ratio, m.hole_ratio,
+  std::snprintf(buffer, sizeof(buffer), "depth sigma=%.1fmm correlation=%dx%dpx disparity_step=%.4fpx edge_band=%dpx flying=%.2f holes=%.4f false=%.3f/%.3f %s %ux%u@%.0fHz",
+                m.depth_sigma * 1000.0, m.correlation_width, m.correlation_height, m.disparity_step, m.edge_band, m.flying_ratio, m.hole_ratio, m.false_ratio, m.false_shadow_ratio,
                 mount.c_str(), options_.width, options_.height, options_.rate_hz);
   return buffer;
 }
