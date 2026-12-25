@@ -1,4 +1,4 @@
-import { tr } from '../i18n.js';
+import { say, t } from '../i18n.js';
 import { button, buttonRow, row, setLevel } from './util.js';
 import { initCamera } from './realsense_camera.js';
 
@@ -15,18 +15,18 @@ const NAME = params.get('status') || 'RealSense D435';
 const NODE = params.get('node') || 'depth_processor';
 const CAMERA = params.get('camera') || 'realsense';
 const STREAMS = [  // [diagnostics key, RealSenseNode parameter, label]
-  ['color_enabled', 'enable_color', tr('realsense-srf.common.color')],
-  ['depth_enabled', 'enable_depth', tr('realsense-srf.common.depth')],
-  ['pointcloud', 'pointcloud', tr('realsense-srf.realsense.point_cloud')],
+  ['color_enabled', 'enable_color', t('realsense-srf.common.color')],
+  ['depth_enabled', 'enable_depth', t('realsense-srf.common.depth')],
+  ['pointcloud', 'pointcloud', t('realsense-srf.realsense.point_cloud')],
 ];
 const POSE_TOPIC = `${params.get('process') || 'camera/depth/image_rect_raw/process'}/pose`;
 const LEVELS = ['ok', 'warn', 'bad'];
 const STEPS = [
-  ['mask', tr('realsense-srf.realsense.mask'), tr('realsense-srf.realsense.drop_the_pixels_the_camera')],
-  ['range_filter', tr('realsense-srf.realsense.range'), tr('realsense-srf.realsense.drop_depth_beyond_max_range')],
-  ['floor_fit', tr('realsense-srf.realsense.floor_fit'), tr('realsense-srf.realsense.fit_the_floor_plane_each')],
-  ['body_filter', tr('realsense-srf.realsense.body'), tr('realsense-srf.realsense.drop_points_inside_the_robots')],
-  ['fill_holes', tr('realsense-srf.realsense.fill_gaps'), tr('realsense-srf.realsense.join_depth_broken_up_inside')],
+  ['mask', t('realsense-srf.realsense.mask'), t('realsense-srf.realsense.drop_the_pixels_the_camera')],
+  ['range_filter', t('realsense-srf.realsense.range'), t('realsense-srf.realsense.drop_depth_beyond_max_range')],
+  ['floor_fit', t('realsense-srf.realsense.floor_fit'), t('realsense-srf.realsense.fit_the_floor_plane_each')],
+  ['body_filter', t('realsense-srf.realsense.body'), t('realsense-srf.realsense.drop_points_inside_the_robots')],
+  ['fill_holes', t('realsense-srf.realsense.fill_gaps'), t('realsense-srf.realsense.join_depth_broken_up_inside')],
 ];
 
 // 3D 탭: 카메라가 지금 보는 점 구름 (SLAM 모드와 상관없이 — RViz 의 PointCloud2 표시처럼). 받은 장마다 한 번 풀고, 카메라 프레임을 map 으로 옮겨 그린다
@@ -71,7 +71,7 @@ function drawLivePoints(host, topic, info) {
 
 export function init(host) {
   const pointsTopic = params.get('points') || 'camera/depth/color/points';
-  host.addOverlay({ key: 'camera_points', topics: ['camera/depth/color/points'], label: tr('realsense-srf.realsense.camera_points_live'), tool: tr('realsense-srf.realsense.points'), color: '#4fc3f7', order: 21, draw2d() {}, draw3d: (ctx, info) => drawLivePoints(host, pointsTopic, info) });
+  host.addOverlay({ key: 'camera_points', topics: ['camera/depth/color/points'], label: t('realsense-srf.realsense.camera_points_live'), tool: t('realsense-srf.realsense.points'), color: '#4fc3f7', order: 21, draw2d() {}, draw3d: (ctx, info) => drawLivePoints(host, pointsTopic, info) });
   initCamera(host, {
     title: NAME,
     color: params.get('color') || 'camera/color/image_raw',
@@ -80,15 +80,15 @@ export function init(host) {
     points: params.get('points') || 'camera/depth/color/points',
   });
   const body = host.addPanel('RealSense');
-  const status = row(body, tr('realsense-srf.realsense.status'));
-  const color = row(body, tr('realsense-srf.common.color'));
-  const depth = row(body, tr('realsense-srf.common.depth'));
-  const frames = row(body, tr('realsense-srf.common.frames'));
-  const device = row(body, tr('realsense-srf.common.device'));
-  const topics = row(body, tr('realsense-srf.common.topics'));
+  const status = row(body, t('realsense-srf.realsense.status'));
+  const color = row(body, t('realsense-srf.common.color'));
+  const depth = row(body, t('realsense-srf.common.depth'));
+  const frames = row(body, t('realsense-srf.common.frames'));
+  const device = row(body, t('realsense-srf.common.device'));
+  const topics = row(body, t('realsense-srf.common.topics'));
   for (const node of [color, depth]) node.style.fontWeight = '600';
   // Streams on/off: the buttons set RealSenseNode's parameters; the state shows once the next diagnostics arrive (~1 s)
-  const streamRow = row(body, tr('realsense-srf.common.streams'));
+  const streamRow = row(body, t('realsense-srf.common.streams'));
   const streamButtons = buttonRow(body);
   const streamToggles = {};
   for (const [key, param, label] of STREAMS) {
@@ -100,9 +100,9 @@ export function init(host) {
         .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
       b.disabled = false;
       const result = (r.results || [])[0] || {};
-      host.toast?.(result.successful ? `${label}: ${next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off')}` : `${label}: ${result.reason || tr('realsense-srf.realsense.failed')}`);
+      host.toast?.(result.successful ? t((tr) => `${tr(label)}: ${next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off')}`) : t((tr) => `${tr(label)}: ${result.reason || tr('realsense-srf.realsense.failed')}`));
     });
-    b.title = tr('realsense-srf.realsense.realsensenode_parameter_2', CAMERA, param);
+    say(b, t('realsense-srf.realsense.realsensenode_parameter_2', CAMERA, param), 'title');
     streamToggles[key] = b;
   }
 
@@ -110,7 +110,7 @@ export function init(host) {
   let at = 0;
   const show = () => {
     if (!latest || performance.now() - at > 3000) {
-      setLevel(status, tr('realsense-srf.realsense.no_data_2', NAME));
+      setLevel(status, t('realsense-srf.realsense.no_data_2', NAME));
       for (const node of [color, depth, frames, device, topics, streamRow]) setLevel(node, '-');
       return;
     }
@@ -118,13 +118,13 @@ export function init(host) {
     const get = (key) => values.get(key) ?? '-';
     const level = LEVELS[Math.min(latest.level, 2)];
     setLevel(status, latest.message || '-', level);
-    setLevel(color, tr('realsense-srf.common.fps_age_s', get('color_fps'), get('color_age')), Number(get('color_age')) > 2 ? 'warn' : '');
-    setLevel(depth, tr('realsense-srf.common.fps_age_s', get('depth_fps'), get('depth_age')), Number(get('depth_age')) > 2 ? 'warn' : '');
-    setLevel(frames, tr('realsense-srf.common.color_depth', get('color_frames'), get('depth_frames')));
+    setLevel(color, t('realsense-srf.common.fps_age_s', get('color_fps'), get('color_age')), Number(get('color_age')) > 2 ? 'warn' : '');
+    setLevel(depth, t('realsense-srf.common.fps_age_s', get('depth_fps'), get('depth_age')), Number(get('depth_age')) > 2 ? 'warn' : '');
+    setLevel(frames, t('realsense-srf.common.color_depth', get('color_frames'), get('depth_frames')));
     setLevel(device, `serial ${get('serial')} · fw ${get('firmware')}`);
     setLevel(topics, `${get('color_topic')} · ${get('depth_topic')}`);
-    setLevel(streamRow, STREAMS.map(([key, , label]) => `${label} ${tr(get(key))}`).join(' · '));
-    for (const [key, , label] of STREAMS) streamToggles[key].textContent = get(key) === 'on' ? tr('realsense-srf.realsense.off_3', label) : tr('realsense-srf.realsense.on_3', label);
+    setLevel(streamRow, t((tr) => STREAMS.map(([key, , label]) => `${tr(label)} ${tr(get(key))}`).join(' · ')));
+    for (const [key, , label] of STREAMS) say(streamToggles[key], get(key) === 'on' ? t('realsense-srf.realsense.off_3', label) : t('realsense-srf.realsense.on_3', label));
   };
 
   host.onTopic('diagnostics', (message) => {
@@ -145,9 +145,9 @@ export function init(host) {
   section.style.display = 'none';
   body.appendChild(section);
   const stepRows = Object.fromEntries(STEPS.map(([key, label]) => [key, row(section, label)]));
-  const fitRow = row(section, tr('realsense-srf.realsense.floor_this_frame'));
-  const fillRow = row(section, tr('realsense-srf.realsense.filled_this_frame'));
-  const poseRow = row(section, tr('realsense-srf.realsense.camera_fitted'));
+  const fitRow = row(section, t('realsense-srf.realsense.floor_this_frame'));
+  const fillRow = row(section, t('realsense-srf.realsense.filled_this_frame'));
+  const poseRow = row(section, t('realsense-srf.realsense.camera_fitted'));
   const buttons = buttonRow(section);
   let state = {};
   let received = 0;
@@ -160,20 +160,20 @@ export function init(host) {
         .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
       b.disabled = false;
       const result = (r.results || [])[0] || {};
-      host.toast?.(result.successful ? `${label}: ${next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off')}` : `${label}: ${result.reason || tr('realsense-srf.realsense.failed')}`);
+      host.toast?.(result.successful ? t((tr) => `${tr(label)}: ${next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off')}`) : t((tr) => `${tr(label)}: ${result.reason || tr('realsense-srf.realsense.failed')}`));
     });
-    b.title = title;
+    say(b, title, 'title');
     toggles[key] = b;
   }
   const showSteps = () => {
     const live = performance.now() - received <= 2500;
     for (const [key, label] of STEPS) {
       if (!live) setLevel(stepRows[key], '-');
-      else setLevel(stepRows[key], state[key] ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off'), state[key] ? 'ok' : 'warn');
-      toggles[key].textContent = state[key] ? tr('realsense-srf.realsense.off_3', label) : tr('realsense-srf.realsense.on_3', label);
+      else setLevel(stepRows[key], state[key] ? t('realsense-srf.realsense.on') : t('realsense-srf.realsense.off'), state[key] ? 'ok' : 'warn');
+      say(toggles[key], state[key] ? t('realsense-srf.realsense.off_3', label) : t('realsense-srf.realsense.on_3', label));
     }
     if (!live) {
-      setLevel(stepRows.mask, tr('realsense-srf.realsense.no_2', POSE_TOPIC));
+      setLevel(stepRows.mask, t('realsense-srf.realsense.no_2', POSE_TOPIC));
       setLevel(fitRow, '-');
       setLevel(fillRow, '-');
     }
@@ -186,11 +186,11 @@ export function init(host) {
     section.style.display = '';
     state = p.steps || {};
     if (!state.floor_fit) setLevel(fitRow, '-');
-    else if (p.fitted) setLevel(fitRow, tr('realsense-srf.realsense.cm_corrected', Number(p.angle_deg).toFixed(2), (Number(p.dz_cm) >= 0 ? '+' : '') + Number(p.dz_cm).toFixed(1)), 'ok');
-    else setLevel(fitRow, tr('realsense-srf.common.not_fitted_too_few_floor'), 'warn');
+    else if (p.fitted) setLevel(fitRow, t('realsense-srf.realsense.cm_corrected', Number(p.angle_deg).toFixed(2), (Number(p.dz_cm) >= 0 ? '+' : '') + Number(p.dz_cm).toFixed(1)), 'ok');
+    else setLevel(fitRow, t('realsense-srf.common.not_fitted_too_few_floor'), 'warn');
     setLevel(fillRow, state.fill_holes ? `${Number(p.filled || 0)} px` : '-');
-    const t = (p.base_from_camera && p.base_from_camera.t) || [];
-    setLevel(poseRow, t.length === 3 ? `${p.frame} · (${t.map((v) => Number(v).toFixed(3)).join(', ')}) m` : '-');
+    const at = (p.base_from_camera && p.base_from_camera.t) || [];
+    setLevel(poseRow, at.length === 3 ? `${p.frame} · (${at.map((v) => Number(v).toFixed(3)).join(', ')}) m` : '-');
     showSteps();
   });
   window.addEventListener('app-reference', () => { received = 0; state = {}; section.style.display = 'none'; showSteps(); });
