@@ -2,6 +2,36 @@ English · [한국어](README_KO.md)
 
 # realsense-srf
 
+**Color, and how far away it is.** The driver for Intel RealSense D400 depth cameras. Developed and tested on the D435. [See it on the site](https://dooboostore-robotics.github.io/package/realsense-srf).
+
+![Left: color picture of a room with a robot gripper. Right: the same view as depth](docs/images/front/hero.jpg)
+
+*Color and depth from a camera on a robot arm. Blue is near. Simulation.*
+
+| Three topics | Cleaner depth | Measured errors |
+|---|---|---|
+| Color as JPEG, depth in millimetres, and a colored point cloud. Switch each one on or off while it runs. | An optional node leaves out the gripper and the robot’s body, and corrects a tilted mount from the floor. | How noisy the depth is, and where false depth shows up, is in [Measured](#measured). |
+
+## Try it: without a camera
+
+The tests feed made-up frames to the node that cleans up depth:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 4
+SRF_TEST_FILTER=depth_processor ./build/realsense_srf_tests
+```
+
+```text
+running 38 tests
+[ OK ] depth_processor_node_publishes_processed_depth
+[ OK ] depth_processor_node_diagnostics_period_live_topics_read_only
+all tests passed (2 ran)
+```
+
+[Getting started](#getting-started) lists what to install first. With a real camera, continue at [Use it in your srf project](#use-it-in-your-srf-project).
+
+## What is inside
+
 Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboostore-robotics/srf), the ROS 2–style C++ robotics framework. Developed and tested on the D435.
 
 | Layer | Class / header | What it does |
@@ -16,6 +46,21 @@ Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboo
 
 The interface, node and helpers build without librealsense2, so a simulator can reuse them; only `RealSenseDevice` needs the SDK.
 
+## Flow
+
+```mermaid
+flowchart LR
+    C["D400 camera<br/>USB"] --> D["RealSenseDevice<br/>newest frame"]
+    S["simulator"] -.-> N
+    D --> N["RealSenseNode"]
+    N -->|color, depth| P["DepthProcessorNode<br/>optional"]
+    T["TF"] --> P
+    P -->|depth/…/process| U["detector<br/>grasp planner"]
+    N -->|images, points<br/>camera_info| V["SLAM, viewer"]
+```
+
+Parts, threads, a frame from the camera to the topics and what happens after an unplug: [architecture](docs/architecture.md). Measured depth noise and false depth: [Measured](#measured).
+
 ## Topics
 
 | Topic (default) | Type | Frame | Notes |
@@ -23,9 +68,10 @@ The interface, node and helpers build without librealsense2, so a simulator can 
 | `camera/color/image_raw` | `Image` (`jpeg`, or `rgb8`/`bgr8`) | `camera_color_optical_frame` | every new frame |
 | `camera/depth/image_rect_raw` | `Image` (`16UC1`, mm) | `camera_depth_optical_frame` | at most every `depth_period` s |
 | `camera/color/camera_info` · `camera/depth/camera_info` | `CameraInfo` | that of the image | with every image, same stamp: the lens of that image (the unit's factory calibration, else the fields of view below). Switch: `enable_color_info` · `enable_depth_info` |
-| `diagnostics` | `DiagnosticArray` | — | 1 Hz: serial, firmware, frame counts, fps, frame age, topics |
+| `camera/depth/color/points` | `PointCloud2` | `camera_depth_optical_frame` | only with `pointcloud` on, see [Point cloud](#point-cloud) |
+| `diagnostics` | `DiagnosticArray` | — | 1 Hz: state, serial, firmware, frame counts, fps, frame age, topics |
 
-Images carry the capture time (system time; librealsense global time when the camera provides it) so they can be matched with TF at that instant. All names are constructor arguments of `RealSenseSensor`.
+Images carry the capture time (system time; librealsense global time when the camera provides it) so they can be matched with TF at that instant. All names are [node parameters](#use-it-in-your-srf-project).
 
 ## Depth processing
 
@@ -55,7 +101,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 | `body_filter` (false), `body_box` ([]) | drop points inside `[x_min, x_max, |y|]` of `base_frame` |
 | `fill_holes` (true), `fill_max_gap_px` (4), `fill_max_depth_diff_m` (0.03) | fill empty runs up to 4 px when both ends are within 3 cm — joins one object's fragments, keeps object-to-floor gaps |
 | `diagnostics_period` (1.0), `data_timeout` (2.0) | diagnostics interval [s]; a processed frame older than this is "stale" |
-| `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | camera model when the camera has no calibration of its own (simulator): principal point at the image center; D435 at 640×360. A real unit's factory calibration (lens centers, focal lengths, depth → color pose) is used instead |
+| `color_hfov_deg` (70.36), `depth_hfov_deg` (89.90), `depth_vfov_deg` (58.63) | camera model of this node: principal point at the image center; D435 at 640×360. It does not read `camera_info` or the unit's factory calibration |
 | topics and frames | `color_topic`, `depth_topic`, `output_topic`, `output_frame`, `base_frame`, `color_frame`, `depth_frame` (read-only) |
 
 Every step is a node parameter, so it can be switched while running (parameter services, `srf param set`, or the RealSense viewer panel). The node also publishes a `"RealSense depth processing"` diagnostics status. It only reads topics and TF, so it runs the same on the real camera, a simulator stand-in and a played-back bag. The functions behind it (`process_depth`, `fit_floor`, `fill_depth_gaps`) are pure and can be used without the node.
@@ -66,13 +112,13 @@ Copy the blocks in order. Each one was run as written on macOS and on clean Ubun
 
 ### 1. Prerequisites
 
-CMake 3.25 or newer, a C++20 compiler, git, zlib and zstd (for srf-engine) and libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) is optional: only the real camera device (`realsense_srf::device`) needs it — without it everything else builds, including the node, the depth processing and the tests.
+CMake 3.25 or newer, a C++20 compiler, git, zlib, zstd and libsodium (for srf-engine) and libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) is optional: only the real camera device (`realsense_srf::device`) needs it — without it everything else builds, including the node, the depth processing and the tests.
 
 **macOS** — the Xcode Command Line Tools (compiler, git, zlib) and [Homebrew](https://brew.sh):
 
 ```bash
 xcode-select --install
-brew install cmake zstd jpeg-turbo
+brew install cmake zstd libsodium jpeg-turbo
 ```
 
 Optional, for a real D435: `brew install librealsense`.
@@ -80,7 +126,7 @@ Optional, for a real D435: `brew install librealsense`.
 **Ubuntu 24.04 / 26.04**:
 
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libzstd-dev libjpeg-dev
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev libzstd-dev libsodium-dev libjpeg-dev
 ```
 
 Optional, for a real D435: `librealsense2-dev` from Intel's apt repository — see the [librealsense Linux install guide](https://github.com/IntelRealSense/librealsense/blob/master/doc/distribution_linux.md). The steps below were run without it.
@@ -99,7 +145,7 @@ git clone https://github.com/dooboostore-robotics/realsense-srf.git && cd realse
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 ```
 
-The driver needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine). If a checkout sits next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) it is used; otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`), so it needs network access. It prints `realsense_srf: device enabled (librealsense2)` or `librealsense2 not found — device disabled (interface and node still build)`. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
+The driver needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine). If a checkout sits next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) it is used; otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`), so it needs network access. The same goes for [srf-tf](https://github.com/dooboostore-robotics/srf-tf) (`../srf-tf`, or `-DSRF_TF_DIR=/path`). It prints `realsense_srf: device enabled (librealsense2)` or `librealsense2 not found — device disabled (interface and node still build)`. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
 
 ### 4. Build
 
@@ -113,7 +159,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-You should see `100% tests passed, 0 tests failed out of 1` (`realsense_srf_tests`: depth→color alignment, stereo shadow, floor fitting, gap filling, the depth processor node).
+You should see `100% tests passed, 0 tests failed out of 1` (`realsense_srf_tests`: depth→color alignment, stereo shadow, decimation, floor fitting, gap filling, the point cloud, both nodes, and `RealSenseDevice` against a fake camera).
 
 ### 6. Try it
 
@@ -121,11 +167,11 @@ You should see `100% tests passed, 0 tests failed out of 1` (`realsense_srf_test
 SRF_TEST_FILTER=depth_processor ./build/realsense_srf_tests
 ```
 
-This runs `DepthProcessorNode` on synthetic depth and color frames with a TF tree, the way it runs on the robot, and checks the processed depth image and its pose report. You should see `[ OK ] depth_processor_node_publishes_processed_depth` and `all tests passed (1 ran)`. With librealsense2 installed and a D435 plugged in, create `RealSenseNode` with `RealSenseDevice` as shown in [Use it in your srf project](#use-it-in-your-srf-project).
+This runs `DepthProcessorNode` on synthetic depth and color frames with a TF tree, the way it runs on the robot, and checks the processed depth image and its pose report. You should see `[ OK ] depth_processor_node_publishes_processed_depth` and `all tests passed (2 ran)`. With librealsense2 installed and a D435 plugged in, create `RealSenseNode` with `RealSenseDevice` as shown in [Use it in your srf project](#use-it-in-your-srf-project).
 
 ### 7. Use it in your project
 
-With CMake's FetchContent — nothing to clone by hand (srf-engine comes along unless your project already has `srf_engine::srf_engine`):
+With CMake's FetchContent — nothing to clone by hand (srf-engine and srf-tf come along unless your project already has `srf_engine::srf_engine` and `srf_tf::srf_tf`):
 
 ```cmake
 cmake_minimum_required(VERSION 3.25)
@@ -144,15 +190,17 @@ if(TARGET realsense_srf::device)              # librealsense2 was found
 endif()
 ```
 
-Or as git submodules under `libs/` (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does), engine first:
+Or as git submodules under `libs/` (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does), srf-engine and srf-tf first:
 
 ```bash
 git submodule add https://github.com/dooboostore-robotics/srf-engine.git libs/srf-engine
+git submodule add https://github.com/dooboostore-robotics/srf-tf.git libs/srf-tf
 git submodule add https://github.com/dooboostore-robotics/realsense-srf.git libs/realsense-srf
 ```
 
 ```cmake
 add_subdirectory(libs/srf-engine)
+add_subdirectory(libs/srf-tf)
 add_subdirectory(libs/realsense-srf)
 target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 ```
@@ -176,6 +224,7 @@ Add the library to your build as in [Getting started › 7](#7-use-it-in-your-pr
 ```cpp
 #include "realsense_srf/realsense_device.hpp"
 #include "realsense_srf/nodes/realsense_node.hpp"
+#include "srf_engine/sensor/sensor_manager.hpp"  // context.sensors()
 
 realsense_srf::RealSenseDevice::Options options;   // device defaults below
 realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseDevice>(options));
@@ -187,6 +236,7 @@ That's it: the node publishes the topics above. Override names and rates with sr
 
 | Parameter | Default |
 |---|---|
+| `camera_name` | `camera` — prefix of the default topics and frames below; give each camera its own when a robot has two (read-only) |
 | `color_topic` / `depth_topic` | `camera/color/image_raw` / `camera/depth/image_rect_raw` (read-only) |
 | `color_frame` / `depth_frame` | `camera_color_optical_frame` / `camera_depth_optical_frame` (read-only) |
 | `diagnostics_topic` | `diagnostics` (read-only) |
@@ -222,11 +272,12 @@ With `pointcloud` on, `RealSenseNode` reads its own color and depth topics and p
 | `color_decimation` | `1` | Extra color decimation factor. |
 | `depth_decimation` | `4` | Depth decimation factor (640×480 → 160×120). |
 | `enable_color`, `enable_depth` | `true` | Turn a stream off. |
+| `auto_exposure_priority` | `true` | `true`: in dim light the color stream (and the point cloud with it) drops below `fps` for a longer exposure. `false`: it keeps `fps`, the image gets darker. |
 | `serial` | `""` | Pick a device by serial; empty = the first device that no other `RealSenseDevice` of this process uses. |
 
 ### Unplugged and plugged in again
 
-`RealSenseDevice` opens the camera again by itself; the app does nothing. When the camera is not there at the start, does not start, is unplugged, or sends nothing for 2 s, it looks for it every second until `stop()`:
+`RealSenseDevice` opens the camera again by itself; the app does nothing. When the camera is not there at the start, does not start, is unplugged, or sends nothing for 2 s (5 s for the first frame), it looks for it every second until `stop()`:
 
 - With `serial` it takes only that camera. Without, it waits for the one it had, and after 10 s takes any other that no `RealSenseDevice` of this process uses.
 - Old images are not handed out, the frame counters go on, and stamps do not go back (unless the computer's clock was set back by more than 5 s). The calibration is read again; `RealSenseNode` uses the new one from the next image.
@@ -257,23 +308,28 @@ Executables that link `realsense_srf::device` get an rpath to librealsense2, so 
 ## Current limits
 
 - Stream profiles are requested exactly as configured. If the camera doesn't support that size/rate, start fails (logged, tried again every second) and the robot runs without a camera. Falling back to the closest supported profile, as `realsense-ros` does, is planned.
-- Intrinsics are not published yet; consumers (and `DepthProcessorNode`) use a field-of-view camera model. Reading them from the device is planned.
+- `DepthProcessorNode` uses a field-of-view camera model, not the unit's factory calibration that `RealSenseNode` publishes as `camera_info` and uses for the point cloud.
+- The `diagnostics` status is always called `RealSense D435`, also for another model or a second camera; `hardware_id` (the serial) tells them apart.
 
 ## Viewer plugins
 
-Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers — Qt, terminal and web — showing the camera's `diagnostics` status (from `RealSenseSensor`): level and message, **color / depth fps and frame age**, frame counts, serial, firmware and topics. "no data" when nothing arrived for 3 s. They only read topics, never the device, so they work from a viewer on another machine.
+![RealSense Camera tab of the web viewer with a simulated D435: color, depth and the colored point cloud, and the status panel on the right](docs/images/realsense-view.jpg)
 
-When a `DepthProcessorNode` runs, the web panel also shows its steps with an on/off toggle each (through the node's parameters, `params/set`) and this frame's floor correction and filled pixels (`<output_topic>/pose`, which the plugin forwards).
+*The web plugin with the simulated camera, in the multi-control-ws simulator. The black shapes are the gripper, too close for the depth camera. It ran at 8–10 fps here, with the simulator and the viewer on one busy laptop.*
+
+Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers — Qt, terminal and web — showing the camera's `diagnostics` status (from `RealSenseSensor`): level and message, **color / depth fps and frame age**, frame counts, serial, firmware and topics. "no data" when nothing arrived for 3 s. They only use topics and the nodes' parameter services, never the device, so they work from a viewer on another machine.
+
+The Qt panel also has buttons that turn color, depth and the point cloud on and off. When a `DepthProcessorNode` runs, the Qt and web panels also show its steps with an on/off toggle each (through the node's parameters) and this frame's floor correction and filled pixels (`<output_topic>/pose`, which the plugin forwards).
 
 The web plugin also adds a **RealSense Camera** tab: color, depth (the processed one when a `DepthProcessorNode` runs) and the colored point cloud (orbit, pan, zoom) with fps. A topic the browser has turned off shows "off — click to turn on"; clicking subscribes again.
 
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
 | Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
-| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (main menu → "RealSense Camera" screen) |
+| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (main menu, key `v` → "RealSense Camera" screen) |
 | Web | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (tab "RealSense Camera", panel "RealSense") |
 
-Each `register_*_plugin` takes an optional status name — the node's `diagnostics_name`, default `"RealSense D435"` (the web one takes `RealSenseWebOptions{status_name, depth_processor, processed_topic}`). The web plugin is a `srf_viz::web::VizWebPlugin`: its `configure()` adds this repo's `viz/web/www` (holding `plugins/realsense.js`) to the gateway's static folders, so the app needs no copy of the JS.
+Each `register_*_plugin` takes an optional status name, the name in `diagnostics`, default `"RealSense D435"`. The Qt one also takes the names of the two nodes and the processed topic; the web one takes `RealSenseWebOptions{status_name, depth_processor, processed_topic, color_topic, depth_topic, points_topic}`. The web plugin is a `srf_viz::web::VizWebPlugin`: its `configure()` adds this repo's `viz/web/www` (holding `plugins/realsense.js`) to the gateway's static folders, so the app needs no copy of the JS.
 
 Each library is built only where its srf-viz target exists (`srf_viz::qt`, `srf_viz::tui`, `srf_viz::web`). The viewer apps are built inside the srf-viz build, which does not add this driver, so an app viewer adds `viz/` itself — adding it more than once is safe:
 
@@ -288,7 +344,7 @@ This repo's own `CMakeLists.txt` also ends with `add_subdirectory(viz)`, which b
 
 Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseImage` with JPEG/RGB color and 16UC1 depth, set `stamp` to the render time) and hand a reference to the same `RealSenseNode` (`RealSenseNode node(context, my_sim_camera);` — borrowed, not owned). `align_depth.hpp` and `stereo_shadow` help make simulated depth look like the D435's.
 
-`sim/` has such a camera for srf-simulator (`realsense_srf::sim::SimulatedRealSense`). Its D435 depth noise is measured on a real hand-held D435 (848×480 decimated by 2, recordings of 2026-12-22 and 23) and lives in `DepthModel::d435()`; each field can be set to 0 to switch that effect off:
+`sim/` has such a camera for srf-simulator (`realsense_srf::sim::SimulatedRealSense`, CMake target `realsense_srf::sim`; its Qt panel is `realsense_srf::sim_qt`). Its D435 depth noise is measured on a real hand-held D435 (848×480 decimated by 2, recordings of 2026-12-22 and 23) and lives in `DepthModel::d435()`; each field can be set to 0 to switch that effect off:
 
 | Field | Value | Meaning |
 |---|---|---|
@@ -305,6 +361,28 @@ Implement `realsense_srf::RealSenseCamera` with your renderer (fill `RealSenseIm
 
 Pixels are those of the 848-wide stream and scale with `depth_width`. `SimulatedRealSenseOptions::exposure` (0.03 s on a real D435 indoors) smears the color image while the camera turns and `auto_exposure_target` lets its brightness follow the scene; both are off by default. `calibration()` gives the lenses the images are drawn with. `min_z` (14.2 cm) is that of the 640×360 stream; the 848-wide stream loses surfaces below 17 cm, so set `min_z = 0.169` when you simulate that one. More holes on dark surfaces and on shiny metal are not simulated (not measured), nor is that painted walls at 3 m are noisier (0.11 m measured on one wall, 0.07 m simulated).
 
+## Measured
+
+Real: one hand-held D435 on a laptop, recordings of 2026-12-23. Simulated: the same laptop, `SimulatedRealSense` with the noise above, a room with a 4.4 × 3.8 m maze, 8 runs per row. **Not measured yet**: CPU load, latency and frame rate on a robot, the accuracy of the depth against a ruler, the time a real camera takes to come back after an unplug.
+
+False depth, in every 6th frame where more than 12 % of the image has no depth (something too near the camera):
+
+| | Real D435 | `DepthModel::d435()` |
+|---|---|---|
+| Share of the pixels in such holes that get a wrong depth | 1.6–2.6 % (7 recordings; an 8th had no such frame) | `false_ratio` 2 % |
+
+SLAM with this camera, by path and sensors (success = never more than 30 cm and 5° off):
+
+| Path | Sensors | Success, simulated | Wall thickness in the map: real, one run | Wall thickness in the map: simulated, median |
+|---|---|---|---|---|
+| inside the maze | camera alone | 8 of 8 | 5.8 cm | 2.1 cm |
+| inside the maze | camera + phone gyroscope | 8 of 8 | 4.4 cm | 1.7 cm |
+| from outside into it | camera alone | **0 of 8** | could not be measured | 6.3 cm (4 of 8 runs could not be measured) |
+| from outside into it | camera + phone gyroscope | 8 of 8 | 5.6 cm | 1.7 cm |
+
+- The noise is not what makes the camera alone fail: without any depth noise it is 0 of 8 as well.
+- The simulation is easier than reality: its walls come out less than half as thick. There is no true pose for the real runs, so they have no success count.
+
 ## Layout
 
 ```
@@ -312,8 +390,10 @@ include/realsense_srf/  realsense_camera.hpp  realsense_device.hpp  realsense_se
                         depth_processing.hpp  point_cloud.hpp  nodes/realsense_node.hpp  nodes/depth_processor_node.hpp
 src/                    realsense_device.cpp  realsense_link.cpp (librealsense)  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
                         nodes/realsense_node.cpp  nodes/depth_processor_node.cpp
+docs/                   architecture.md
 tests/                  test_realsense_device.cpp (against a fake camera)  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
-viz/                    viewer plugins: qt/ tui/ web/ (+ web/www/plugins/realsense.js, realsense_camera.js) — see "Viewer plugins"
+sim/                    simulated RealSense for srf-simulator: include/realsense_srf/sim/ src/ qt/ (its panel) tests/ — see "Simulator"
+viz/                    viewer plugins: core/ (shared) qt/ tui/ web/ tests/ (+ web/www/plugins/realsense.js, realsense_camera.js) — see "Viewer plugins"
 ```
 
 ## License

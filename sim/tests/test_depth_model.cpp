@@ -87,7 +87,7 @@ struct Mount final : srf_simulator::mounts::CameraMount {
   std::function<void(double)> callback;
   srf_engine::msgs::Pose2D pose;
   std::array<double, 2> tilt{};
-  void set_camera_callback(std::function<void(double)> f) override { callback = std::move(f); }
+  void set_camera_callback(const void*, std::function<void(double)> f) override { callback = std::move(f); }
   srf_engine::msgs::Pose2D base_pose() const override { return pose; }
   std::array<double, 2> base_tilt() const override { return tilt; }
   std::map<std::string, double> joint_positions() const override { return {}; }

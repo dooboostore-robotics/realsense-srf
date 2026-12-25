@@ -66,11 +66,11 @@ void SimulatedRealSense::attach(srf_simulator::mounts::CameraMount& camera, cons
   camera_mount_ = &camera;
   scene_ = scene;
   world_ = world;
-  camera.set_camera_callback([this](double time) { render(time); });
+  camera.set_camera_callback(this, [this](double time) { render(time); });
 }
 
 void SimulatedRealSense::detach() {
-  if (camera_mount_ != nullptr) camera_mount_->set_camera_callback({});
+  if (camera_mount_ != nullptr) camera_mount_->set_camera_callback(this, {});
   camera_mount_ = nullptr;
 }
 

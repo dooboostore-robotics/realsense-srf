@@ -39,7 +39,7 @@ struct DepthModel {
   double false_size = 0.0;                            // side of the square with the mean area of those blobs (the areas are spread exponentially)
   double false_held_ratio = 0.0;                      // share of those blobs that stays from frame to frame while the image does not move (held_distance)
 
-  // D435: factory calibration of a real unit (serial 261822074109) at 640x360, Min-Z 14.2 cm (measured 0.1 percentile).
+  // D435: factory calibration of a real unit at 640x360, Min-Z 14.2 cm (measured 0.1 percentile).
   //   colour 70.4° × 43.3°, depth (left IR) 89.9° × 58.6°.
   static DepthModel d435();
   // D405 (close-range wrist camera): datasheet 87° × 58°, best at 7–50 cm. Not a measured calibration.

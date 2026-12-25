@@ -17,12 +17,14 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Getting the code
 
-This repository needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf_engine::srf_engine`).
-CMake looks for it next to this checkout (`../srf-engine`); pass `-DSRF_ENGINE_DIR=/path/to/srf-engine`
-to use another location.
+This repository needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine) (`srf_engine::srf_engine`) and
+[srf-tf](https://github.com/dooboostore-robotics/srf-tf) (`srf_tf::srf_tf`). CMake looks for them next to this checkout
+(`../srf-engine`, `../srf-tf`); pass `-DSRF_ENGINE_DIR=/path/to/srf-engine` or `-DSRF_TF_DIR=/path/to/srf-tf` to use
+another location.
 
 ```bash
 git clone https://github.com/dooboostore-robotics/srf-engine.git
+git clone https://github.com/dooboostore-robotics/srf-tf.git
 git clone https://github.com/dooboostore-robotics/realsense-srf.git
 cd realsense-srf
 ```
@@ -37,7 +39,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The tests are `realsense_srf_tests` (depth-to-color alignment); they need no camera. Point
+The tests are `realsense_srf_tests` (image and depth helpers, both nodes, the device against a fake camera); they need no
+camera. Inside a build that has srf-simulator, `realsense_srf_sim_tests` checks the simulated depth; with srf-viz's
+terminal library and `-DREALSENSE_SRF_VIZ_BUILD_TESTS=ON`, `realsense_srf_viz_tests` checks the terminal screen. Point
 `-DREALSENSE_SRF_LIBREALSENSE_ROOT=` at a librealsense2 install that CMake cannot find, or turn the device off with
 `-DREALSENSE_SRF_BUILD_DEVICE=OFF`.
 
@@ -83,6 +87,7 @@ Please do **not** report security vulnerabilities in public issues — see [SECU
 ## Documentation
 
 [`README.md`](README.md) — layers, topics, parameters and the frame helpers.
+[`docs/architecture.md`](docs/architecture.md) — parts, threads, the way of a frame, the states of the camera.
 
 ## License
 
