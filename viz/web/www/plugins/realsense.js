@@ -136,7 +136,7 @@ export function init(host) {
     show();
   });
   // 로봇 여럿: 보는 로봇의 것을 보인다 — 바꾸면 앞 로봇의 값을 지운다
-  window.addEventListener('robot-focus', () => { latest = null; show(); });
+  window.addEventListener('app-reference', () => { latest = null; show(); });
   setInterval(show, 1000);
   show();
 
@@ -193,6 +193,6 @@ export function init(host) {
     setLevel(poseRow, t.length === 3 ? `${p.frame} · (${t.map((v) => Number(v).toFixed(3)).join(', ')}) m` : '-');
     showSteps();
   });
-  window.addEventListener('robot-focus', () => { received = 0; state = {}; section.style.display = 'none'; showSteps(); });
+  window.addEventListener('app-reference', () => { received = 0; state = {}; section.style.display = 'none'; showSteps(); });
   setInterval(showSteps, 1000);
 }

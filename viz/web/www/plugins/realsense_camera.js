@@ -89,7 +89,7 @@ export function initCamera(host, topics) {
   for (const name of [topics.color, topics.depth, topics.process]) host.registerTopic?.({ name, kind: KIND_IMAGE, qos: 'sensor', source }).catch(() => {});
   host.registerTopic?.({ name: topics.points, kind: KIND_POINT_CLOUD, qos: 'sensor', source }).catch(() => {});
 
-  const view = host.addView({ id: 'camera', title: tr('RealSense camera'), robots: 'none' });  // 보일 App = 헤더 대상
+  const view = host.addView({ id: 'camera', title: tr('RealSense camera'), apps: 'none' });  // 보일 App = 헤더 대상
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
   const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
@@ -126,10 +126,10 @@ export function initCamera(host, topics) {
 
   // ---- 보일 App = 헤더 대상 중 카메라를 보내는 것 (★ 먼저) ----
   const senders = new Set();  // 카메라를 보낸 적 있는 App (꼬리표)
-  const nameOf = (origin) => (host.robots?.() || []).find((robot) => robot.origin === origin)?.name || origin;
+  const nameOf = (origin) => (host.apps?.() || []).find((app) => app.origin === origin)?.name || origin;
   const shown = () => {
     const targets = host.targets?.() || [];
-    const reference = host.reference?.() || host.focusRobot?.();
+    const reference = host.reference?.();
     if (!targets.length) return [...senders].sort().slice(0, 1);
     return [...targets].sort((a, b) => (b === reference) - (a === reference) || a.localeCompare(b));
   };
@@ -140,8 +140,8 @@ export function initCamera(host, topics) {
     const signature = list.join('|') + '/' + missing.join('|');
     if (signature === appsSignature) return;
     appsSignature = signature;
-    apps.replaceChildren(element('span', '', list.length ? `→ ${list.map((origin) => (origin === host.reference?.() ? '★ ' : '') + (host.robotLabel ? host.robotLabel(origin) : origin)).join(', ')}` : tr('The targets send no camera')));
-    if (missing.length) apps.append(element('span', 'none', tr('(no camera: %s)', missing.map((origin) => (host.robotLabel ? host.robotLabel(origin) : origin)).join(', '))));
+    apps.replaceChildren(element('span', '', list.length ? `→ ${list.map((origin) => (origin === host.reference?.() ? '★ ' : '') + (host.appLabel ? host.appLabel(origin) : origin)).join(', ')}` : tr('The targets send no camera')));
+    if (missing.length) apps.append(element('span', 'none', tr('(no camera: %s)', missing.map((origin) => (host.appLabel ? host.appLabel(origin) : origin)).join(', '))));
   };
 
   // ---- App 한 벌: Color · Depth · Point Cloud ----
@@ -177,7 +177,7 @@ export function initCamera(host, topics) {
     showBox.type = 'checkbox';
     showBox.checked = !camerasOff.has(appName);
     showLabel.title = tr('Show the camera of this robot. Off: folded, and its camera topics are not received');
-    showLabel.append(showBox, document.createTextNode(` ${host.robotLabel ? host.robotLabel(origin) : origin}`));
+    showLabel.append(showBox, document.createTextNode(` ${host.appLabel ? host.appLabel(origin) : origin}`));
     head.append(showLabel, linkStat, rateStat);
     const grid = element('div', 'rs-camera-grid');
     block.append(head, grid);
@@ -456,7 +456,7 @@ export function initCamera(host, topics) {
     renderApps();
     if (visible()) for (const set of camSets.values()) set.redraw();
   }
-  window.addEventListener('robot-targets', syncSets);  // 헤더에서 대상 · ★ 을 바꾸면 따라간다
+  window.addEventListener('app-targets', syncSets);  // 헤더에서 대상 · ★ 을 바꾸면 따라간다
   const route = (handler) => (message, origin = '') => {
     if (!senders.has(origin)) { senders.add(origin); syncSets(); }
     const set = camSets.get(origin);
