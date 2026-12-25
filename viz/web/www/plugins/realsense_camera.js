@@ -161,7 +161,7 @@ export function initCamera(host, topics) {
   new MutationObserver(() => { for (const set of camSets.values()) set.applySubs(); }).observe(view.panel, { attributes: true, attributeFilter: ['class'] });  // 탭이 보이고 숨을 때 구독을 켜고 끈다
   // 벌 머리의 체크 = 이 로봇 카메라 보기. 끄면 한 줄로 접고 그 App 의 카메라 토픽 구독도 끊는다 (영상이 무겁다). App 이름으로 기억
   //   주소의 cameraoff=App 이름들 · cameraoff.<App 이름>=끈 창들 (color · depth · points)
-  const camerasOff = new Set(host.urlState.list('cameraoff'));
+  const camerasOff = new Set(host.router.getSearchParams().getAll('cameraoff'));
   const cameraTopics = [topics.color, topics.depth, topics.process, topics.points];
   const subscribeApp = (name, on) => {
     for (const topic of cameraTopics) host.rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name: topic, app: name }).catch(() => {});
@@ -189,7 +189,7 @@ export function initCamera(host, topics) {
     };
     showBox.addEventListener('change', () => {
       if (showBox.checked) camerasOff.delete(appName); else camerasOff.add(appName);
-      host.urlState.setList('cameraoff', camerasOff);
+      host.router.replaceUpsertSearchParam({ cameraoff: [...camerasOff] });
       applySubs();
       applyShown();
       if (showBox.checked) redraw();
@@ -204,12 +204,12 @@ export function initCamera(host, topics) {
     for (const [target, key, names] of paneTopics) {
       const box = document.createElement('input');
       box.type = 'checkbox';
-      box.checked = !host.urlState.list('cameraoff.' + appName).includes(key);
+      box.checked = !host.router.getSearchParams().getAll('cameraoff.' + appName).includes(key);
       box.title = tr('Subscribe: %s (off: not received from this app)', names.join(' · '));
       box.addEventListener('change', () => {
-        const off = new Set(host.urlState.list('cameraoff.' + appName));
+        const off = new Set(host.router.getSearchParams().getAll('cameraoff.' + appName));
         if (box.checked) off.delete(key); else off.add(key);
-        host.urlState.setList('cameraoff.' + appName, off);
+        host.router.replaceUpsertSearchParam({ ['cameraoff.' + appName]: [...off] });
         applySubs();
       });
       target.head.prepend(box);
