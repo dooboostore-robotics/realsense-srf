@@ -17,7 +17,7 @@ class RealSenseTuiPlugin final : public srf_viz::tui::Plugin {
  public:
   explicit RealSenseTuiPlugin(std::string status_name = "RealSense D435", std::string menu_key = "v");
   ~RealSenseTuiPlugin() override;
-  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"realsense", srf_viz::tr("RealSense camera")}; }
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"realsense", srf_viz::tr("realsense-srf.common.realsense_camera")}; }
   void install(srf_viz::tui::App& app) override;
 
  private:

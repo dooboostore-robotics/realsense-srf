@@ -18,7 +18,7 @@ void RealSenseTuiPlugin::install(srf_viz::tui::App& app) {
   status_ = std::make_unique<srf_viz::core::DeviceStatus>(app.store(), status_name_);
   const srf_viz::core::DeviceStatus& status = *status_;
   app.navigator().route("realsense", [&status](const srf_viz::core::Params&) { return std::make_unique<RealSensePage>(status); });
-  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, srf_viz::tr("RealSense camera"), app.window(), [&app] { return app.navigator().make("realsense"); });
+  app.window().main_menu().add<srf_viz::tui::GoMenu>(menu_key_, srf_viz::tr("realsense-srf.common.realsense_camera"), app.window(), [&app] { return app.navigator().make("realsense"); });
 }
 
 }  // namespace realsense_srf::viz

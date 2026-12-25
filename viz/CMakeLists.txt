@@ -44,4 +44,4 @@ if(TARGET srf_viz::tui AND TARGET realsense_srf_viz_core AND NOT TARGET realsens
   endif()
 endif()
 
-srf_engine_translations(realsense_srf_viz_core realsense_srf_viz_qt realsense_srf_viz_web)  # ../lang/ko.json
+srf_engine_translations(realsense_srf_viz_core realsense_srf_viz_qt realsense_srf_viz_web)  # ../artifacts/lang

@@ -66,12 +66,12 @@ function installStyle() {
 function makePane(parent, name, legendText) {
   const pane = element('div', 'rs-camera-pane');
   const head = element('div', 'rs-camera-head');
-  const info = element('div', 'info', tr('waiting'));
+  const info = element('div', 'info', tr('realsense-srf.realsense_camera.waiting'));
   head.append(element('div', 'name', name), info);
   const stage = element('div', 'rs-camera-stage');
   const canvas = document.createElement('canvas');
   canvas.className = 'rs-camera-canvas';
-  const empty = element('div', 'rs-camera-empty', tr('no image'));
+  const empty = element('div', 'rs-camera-empty', tr('realsense-srf.realsense_camera.no_image'));
   stage.append(canvas, empty);
   const legend = element('div', 'rs-camera-legend', legendText);
   pane.append(head, stage, legend);
@@ -89,7 +89,7 @@ export function initCamera(host, topics) {
   for (const name of [topics.color, topics.depth, topics.process]) host.registerTopic?.({ name, kind: KIND_IMAGE, qos: 'sensor', source }).catch(() => {});
   host.registerTopic?.({ name: topics.points, kind: KIND_POINT_CLOUD, qos: 'sensor', source }).catch(() => {});
 
-  const view = host.addView({ id: 'camera', title: tr('RealSense camera'), apps: 'none' });  // 보일 App = 헤더 대상
+  const view = host.addView({ id: 'camera', title: tr('realsense-srf.common.realsense_camera'), apps: 'none' });  // 보일 App = 헤더 대상
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
   const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
@@ -97,7 +97,7 @@ export function initCamera(host, topics) {
   const subscribeStat = (label, ...names) => {
     const stat = document.createElement('label');
     stat.className = 'stat';
-    stat.title = tr('Subscribe: %s (unchecked: not received here, the camera keeps publishing)', names.join(' · '));
+    stat.title = tr('realsense-srf.realsense_camera.subscribe_unchecked_not_received_here', names.join(' · '));
     const box = document.createElement('input');
     box.type = 'checkbox';
     stat.append(box, document.createTextNode(` ${label}`));
@@ -107,16 +107,16 @@ export function initCamera(host, topics) {
     stat.update = () => { if (document.activeElement !== box) box.checked = !names.every((name) => host.topicInfo?.(name)?.subscribed === false); };
     return stat;
   };
-  const colorStat = subscribeStat(tr('color'), topics.color);
-  const depthStat = subscribeStat(tr('depth'), topics.depth, topics.process);
-  const pointsStat = subscribeStat(tr('points'), topics.points);
+  const colorStat = subscribeStat(tr('realsense-srf.common.color'), topics.color);
+  const depthStat = subscribeStat(tr('realsense-srf.common.depth'), topics.depth, topics.process);
+  const pointsStat = subscribeStat(tr('realsense-srf.realsense_camera.points'), topics.points);
   const particleLabel = document.createElement('label');
   particleLabel.className = 'stat';
   const particles = document.createElement('input');
   particles.type = 'checkbox';
   particles.checked = true;
-  particleLabel.title = tr('Draws every other depth pixel (2x2), so holes are easier to see');
-  particleLabel.append(particles, document.createTextNode(` ${tr('particles')}`));
+  particleLabel.title = tr('realsense-srf.realsense_camera.draws_every_other_depth_pixel');
+  particleLabel.append(particles, document.createTextNode(` ${tr('realsense-srf.realsense_camera.particles')}`));
   const apps = element('div', 'rs-camera-apps');
   toolbar.append(element('div', 'title', topics.title), apps, particleLabel);  // 구독은 창마다 (Color · Depth · Point Cloud 머리의 체크)
   const sets = element('div', 'rs-camera-sets');
@@ -140,13 +140,13 @@ export function initCamera(host, topics) {
     const signature = list.join('|') + '/' + missing.join('|');
     if (signature === appsSignature) return;
     appsSignature = signature;
-    apps.replaceChildren(element('span', '', list.length ? `→ ${list.map((origin) => (origin === host.reference?.() ? '★ ' : '') + (host.appLabel ? host.appLabel(origin) : origin)).join(', ')}` : tr('The targets send no camera')));
-    if (missing.length) apps.append(element('span', 'none', tr('(no camera: %s)', missing.map((origin) => (host.appLabel ? host.appLabel(origin) : origin)).join(', '))));
+    apps.replaceChildren(element('span', '', list.length ? `→ ${list.map((origin) => (origin === host.reference?.() ? '★ ' : '') + (host.appLabel ? host.appLabel(origin) : origin)).join(', ')}` : tr('realsense-srf.realsense_camera.the_targets_send_no_camera')));
+    if (missing.length) apps.append(element('span', 'none', tr('realsense-srf.realsense_camera.no_camera', missing.map((origin) => (host.appLabel ? host.appLabel(origin) : origin)).join(', '))));
   };
 
   // ---- App 한 벌: Color · Depth · Point Cloud ----
-  const legendRaw = tr('depth: 0.2 m (blue) → 3.0 m (red) · as the depth sensor sees it (%s)', topics.depth);
-  const legendAligned = tr('depth: 0.2 m (blue) → 3.0 m (red) · processed, aligned to color (%s)', topics.process);
+  const legendRaw = tr('realsense-srf.realsense_camera.depth_0_2_m_blue', topics.depth);
+  const legendAligned = tr('realsense-srf.realsense_camera.depth_0_2_m_blue_2', topics.process);
   const camSets = new Map();  // 꼬리표 → 한 벌
   // App 마다 끄기 (topic/unsubscribe + app) 는 게이트웨이에서 거르기만 한다 — Wi-Fi 를 아끼려면 어느 창도 안 받는 토픽은 통째로 끊는다
   const globalOn = {};
@@ -169,14 +169,14 @@ export function initCamera(host, topics) {
   function makeSet(origin) {
     const block = element('div', 'rs-camera-set');
     const head = element('div', 'rs-camera-set-head');
-    const linkStat = element('span', 'stat', tr('waiting'));
+    const linkStat = element('span', 'stat', tr('realsense-srf.realsense_camera.waiting'));
     const rateStat = element('span', 'stat', '');
     const appName = nameOf(origin);
     const showLabel = document.createElement('label');
     const showBox = document.createElement('input');
     showBox.type = 'checkbox';
     showBox.checked = !camerasOff.has(appName);
-    showLabel.title = tr('Show the camera of this robot. Off: folded, and its camera topics are not received');
+    showLabel.title = tr('realsense-srf.realsense_camera.show_the_camera_of_this');
     showLabel.append(showBox, document.createTextNode(` ${host.appLabel ? host.appLabel(origin) : origin}`));
     head.append(showLabel, linkStat, rateStat);
     const grid = element('div', 'rs-camera-grid');
@@ -195,9 +195,9 @@ export function initCamera(host, topics) {
       if (showBox.checked) redraw();
     });
     applyShown();
-    const color = makePane(grid, tr('Color'), tr('color: %s', topics.color));
-    const depth = makePane(grid, tr('Depth'), legendRaw);
-    const points = makePane(grid, tr('Point Cloud'), tr('%s · left drag: orbit · right or Shift drag: pan · wheel: zoom · double click: reset', topics.points));
+    const color = makePane(grid, tr('realsense-srf.realsense_camera.color'), tr('realsense-srf.realsense_camera.color_2', topics.color));
+    const depth = makePane(grid, tr('realsense-srf.realsense_camera.depth'), legendRaw);
+    const points = makePane(grid, tr('realsense-srf.realsense_camera.point_cloud'), tr('realsense-srf.realsense_camera.left_drag_orbit_right_or', topics.points));
     // 창마다 구독 체크 (이 App 의 그 토픽만 게이트웨이에서 받는다/끊는다). 탭이 안 보이거나 위 로봇 체크를 끄면 다 끊는다 — 영상은 Wi-Fi 로 무겁다
     const paneTopics = [[color, 'color', [topics.color]], [depth, 'depth', [topics.depth, topics.process]], [points, 'points', [topics.points]]];
     const paneBoxes = {};
@@ -205,7 +205,7 @@ export function initCamera(host, topics) {
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = !host.router.getSearchParams().getAll('cameraoff.' + appName).includes(key);
-      box.title = tr('Subscribe: %s (off: not received from this app)', names.join(' · '));
+      box.title = tr('realsense-srf.realsense_camera.subscribe_off_not_received_from', names.join(' · '));
       box.addEventListener('change', () => {
         const off = new Set(host.router.getSearchParams().getAll('cameraoff.' + appName));
         if (box.checked) off.delete(key); else off.add(key);
@@ -261,22 +261,22 @@ export function initCamera(host, topics) {
         target.context.drawImage(bitmap, 0, 0, message.width, message.height);
         bitmap.close();
         sizeInfo(target, message.width, message.height, message.data.length);
-      }).catch(() => { target.info.textContent = tr('cannot read the JPEG'); }).finally(() => { state.pending[label] = false; });
+      }).catch(() => { target.info.textContent = tr('realsense-srf.realsense_camera.cannot_read_the_jpeg'); }).finally(() => { state.pending[label] = false; });
     }
     function drawColor(message) {
-      if (!message || !message.data) return void (color.info.textContent = tr('waiting'));
+      if (!message || !message.data) return void (color.info.textContent = tr('realsense-srf.realsense_camera.waiting'));
       if (message.encoding === 'jpeg') drawJpeg(message, color, 'color');
-      else if (!drawRgb(message, color)) color.info.textContent = tr('cannot show %s', message.encoding);
+      else if (!drawRgb(message, color)) color.info.textContent = tr('realsense-srf.realsense_camera.cannot_show', message.encoding);
     }
     function drawDepth(message) {
       if (message && message.data && message.encoding === '16UC1;zlib') {  // depth is zlib-compressed on the wire (srf topic_codec)
         new Response(new Blob([message.data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
           .then((raw) => drawDepth({ ...message, encoding: '16UC1', data: new Uint8Array(raw) }))
-          .catch(() => { depth.info.textContent = tr('cannot unpack the depth'); });
+          .catch(() => { depth.info.textContent = tr('realsense-srf.realsense_camera.cannot_unpack_the_depth'); });
         return;
       }
       if (!message || !message.data || message.encoding !== '16UC1') {
-        depth.info.textContent = message ? tr('cannot show %s', message.encoding) : tr('waiting');
+        depth.info.textContent = message ? tr('realsense-srf.realsense_camera.cannot_show', message.encoding) : tr('realsense-srf.realsense_camera.waiting');
         return;
       }
       const { width, height, data } = message;
@@ -304,8 +304,8 @@ export function initCamera(host, topics) {
     points.canvas.height = 360;
     points.canvas.classList.add('orbit');
     const resetView = document.createElement('button');
-    resetView.textContent = tr('Reset view');
-    resetView.title = tr('Back to the camera\'s own view (same as the color image)');
+    resetView.textContent = tr('realsense-srf.realsense_camera.reset_view');
+    resetView.title = tr('realsense-srf.realsense_camera.back_to_the_cameras_own');
     const tools = element('div', 'tools');
     points.info.replaceWith(tools);
     tools.append(points.info, resetView);
@@ -354,7 +354,7 @@ export function initCamera(host, topics) {
       }
       points.context.putImageData(image, 0, 0);
       points.empty.style.display = cloud.count ? 'none' : '';
-      points.info.textContent = tr('%s points · %s', cloud.count.toLocaleString(), cloud.frame);
+      points.info.textContent = tr('realsense-srf.realsense_camera.points_2', cloud.count.toLocaleString(), cloud.frame);
     }
     let dragging = null;
     points.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -431,14 +431,14 @@ export function initCamera(host, topics) {
       applySubs,
       wants: (key) => subscribed[key] === true,
       tick() {
-        rateStat.textContent = tr('color %s · depth %s · points %s', fpsText(state.colorFrames), fpsText(state.depthFrames), fpsText(cloud.frames));
+        rateStat.textContent = tr('realsense-srf.realsense_camera.color_depth_points', fpsText(state.colorFrames), fpsText(state.depthFrames), fpsText(cloud.frames));
         state.colorFrames = 0, state.depthFrames = 0, cloud.frames = 0;
         const now = performance.now();
         const set = (text, level) => { linkStat.textContent = text; linkStat.className = `stat ${level}`; };
-        if (!showBox.checked) set(tr('hidden (not received)'), 'warn');
-        else if (!state.lastColor && !state.lastDepth) set(tr('no camera messages'), 'warn');
-        else if (now - Math.max(state.lastColor, state.lastDepth) > 2500) set(tr('stalled'), 'bad');
-        else set(tr('streaming'), 'ok');
+        if (!showBox.checked) set(tr('realsense-srf.realsense_camera.hidden_not_received'), 'warn');
+        else if (!state.lastColor && !state.lastDepth) set(tr('realsense-srf.realsense_camera.no_camera_messages'), 'warn');
+        else if (now - Math.max(state.lastColor, state.lastDepth) > 2500) set(tr('realsense-srf.realsense_camera.stalled'), 'bad');
+        else set(tr('realsense-srf.realsense_camera.streaming'), 'ok');
       },
     };
   }
@@ -451,7 +451,7 @@ export function initCamera(host, topics) {
       if (!camSets.has(origin)) camSets.set(origin, makeSet(origin));
       sets.append(camSets.get(origin).block);  // 이름 차례로 다시 놓는다
     }
-    if (!want.length) sets.replaceChildren(element('div', 'rs-camera-empty', senders.size ? tr('The targets send no camera') : tr('no camera messages')));
+    if (!want.length) sets.replaceChildren(element('div', 'rs-camera-empty', senders.size ? tr('realsense-srf.realsense_camera.the_targets_send_no_camera') : tr('realsense-srf.realsense_camera.no_camera_messages')));
     else sets.querySelector(':scope > .rs-camera-empty')?.remove();
     renderApps();
     if (visible()) for (const set of camSets.values()) set.redraw();
