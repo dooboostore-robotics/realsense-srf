@@ -8,6 +8,7 @@
 #include <string>
 
 #include "srf_engine/util/json.hpp"
+#include "srf_viz/core/i18n.hpp"
 
 namespace realsense_srf::viz {
 
@@ -29,10 +30,9 @@ inline std::optional<ProcessingView> parse_processing(const std::string& text) {
   char buffer[160];
   if (view.steps["floor_fit"]) {
     if (p["fitted"].as_bool()) {
-      std::snprintf(buffer, sizeof(buffer), "%.2f° · %+.1f cm corrected", p["angle_deg"].as_double(), p["dz_cm"].as_double());
-      view.floor = buffer;
+      view.floor = srf_viz::i18n::text("%.2f° · %+.1f cm corrected", p["angle_deg"].as_double(), p["dz_cm"].as_double());
     } else {
-      view.floor = "not fitted (too few floor points, or over 5° / 4 cm — model pose kept)";
+      view.floor = srf_viz::tr("not fitted (too few floor points, or over 5° / 4 cm: model pose kept)");
       view.floor_ok = false;
     }
   }

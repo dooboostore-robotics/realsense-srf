@@ -105,7 +105,7 @@ SRF_TEST(realsense_node_periods_live_topics_read_only) {  // ROS 2: period / dep
     CHECK(response.results[0].successful);
     CHECK(response.results[1].successful);
     CHECK(!response.results[2].successful);
-    CHECK(response.results[2].reason.find("읽기 전용") != std::string::npos);
+    CHECK(response.results[2].reason.find("read-only") != std::string::npos);
   }
   run_one_second();  // 100 Hz polls; depth every 4th poll (0.75 × 0.05 s)
   CHECK(colors.load() >= 80);

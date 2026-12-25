@@ -19,6 +19,7 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "core/depth_processing_view.hpp"
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 
 namespace realsense_srf::viz {
@@ -29,11 +30,11 @@ using Clock = std::chrono::steady_clock;
 constexpr auto kNoData = std::chrono::seconds(3);
 constexpr auto kNoPose = std::chrono::milliseconds(2500);
 constexpr std::tuple<const char*, const char*, const char*> kSteps[] = {  // [DepthProcessorNode parameter, label, tooltip] — web 과 같다
-    {"mask", "mask", "Drop the pixels the camera sees of the robot itself (e.g. its gripper)"},
-    {"range_filter", "range", "Drop depth beyond max_range_m"},
-    {"floor_fit", "floor fit", "Fit the floor plane each frame and correct the camera pose (up to 5° and 4 cm)"},
-    {"body_filter", "body", "Drop points inside the robot's body box"},
-    {"fill_holes", "fill gaps", "Join depth broken up inside one object (transparent plastic, glare); keeps object-to-floor jumps"},
+    {"mask", srf_viz::i18n::tr_later("mask"), srf_viz::i18n::tr_later("Drop the pixels the camera sees of the robot itself (e.g. its gripper)")},
+    {"range_filter", srf_viz::i18n::tr_later("range"), srf_viz::i18n::tr_later("Drop depth beyond max_range_m")},
+    {"floor_fit", srf_viz::i18n::tr_later("floor fit"), srf_viz::i18n::tr_later("Fit the floor plane each frame and correct the camera pose (up to 5° and 4 cm)")},
+    {"body_filter", srf_viz::i18n::tr_later("body"), srf_viz::i18n::tr_later("Drop points inside the robot's body box")},
+    {"fill_holes", srf_viz::i18n::tr_later("fill gaps"), srf_viz::i18n::tr_later("Join depth broken up inside one object (transparent plastic, glare); keeps object-to-floor jumps")},
 };
 
 QString value(const std::map<std::string, std::string>& values, const std::string& key) {
@@ -98,26 +99,26 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   grid->setVerticalSpacing(3);
   const auto add_row = [&](const char* label, QLabel*& target) {
     const int row = grid->rowCount();
-    grid->addWidget(new QLabel(label, panel), row, 0);
+    grid->addWidget(new QLabel(QObject::tr(label), panel), row, 0);
     target = new QLabel("-", panel);
     target->setTextInteractionFlags(Qt::TextSelectableByMouse);
     target->setWordWrap(true);
     grid->addWidget(target, row, 1);
   };
-  add_row("status", status_);
-  add_row("color", color_);
-  add_row("depth", depth_);
-  add_row("frames", frames_);
-  add_row("device", device_);
-  add_row("topics", topics_);
-  add_row("streams", streams_);
+  add_row(srf_viz::i18n::tr_later("status"), status_);
+  add_row(srf_viz::i18n::tr_later("color"), color_);
+  add_row(srf_viz::i18n::tr_later("depth"), depth_);
+  add_row(srf_viz::i18n::tr_later("frames"), frames_);
+  add_row(srf_viz::i18n::tr_later("device"), device_);
+  add_row(srf_viz::i18n::tr_later("topics"), topics_);
+  add_row(srf_viz::i18n::tr_later("streams"), streams_);
   // 켜고 끄기: RealSenseNode 파라미터. 상태는 다음 diagnostics (약 1 초) 에 돌아온다
   auto* buttons = new QHBoxLayout;
-  for (auto [button, key, parameter, label] : {std::tuple{&color_button_, "color_enabled", "enable_color", "color"},
-                                               std::tuple{&depth_button_, "depth_enabled", "enable_depth", "depth"},
-                                               std::tuple{&cloud_button_, "pointcloud", "pointcloud", "point cloud"}}) {
-    *button = new QPushButton(label, panel);
-    (*button)->setToolTip(QString("RealSenseNode (%1) parameter %2").arg(QString::fromStdString(camera_node_), parameter));
+  for (auto [button, key, parameter, label] : {std::tuple{&color_button_, "color_enabled", "enable_color", srf_viz::i18n::tr_later("color")},
+                                               std::tuple{&depth_button_, "depth_enabled", "enable_depth", srf_viz::i18n::tr_later("depth")},
+                                               std::tuple{&cloud_button_, "pointcloud", "pointcloud", srf_viz::i18n::tr_later("point cloud")}}) {
+    *button = new QPushButton(QObject::tr(label), panel);
+    (*button)->setToolTip(QObject::tr("RealSenseNode (%1) parameter %2").arg(QString::fromStdString(camera_node_), parameter));
     QObject::connect(*button, &QPushButton::clicked, dock_, [this, key, parameter] { toggle(key, parameter); });
     buttons->addWidget(*button);
   }
@@ -132,7 +133,7 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   steps->setVerticalSpacing(3);
   const auto add_step_row = [&](const char* label) {
     const int row = steps->rowCount();
-    steps->addWidget(new QLabel(label, processing_), row, 0);
+    steps->addWidget(new QLabel(QObject::tr(label), processing_), row, 0);
     auto* target = new QLabel("-", processing_);
     target->setWordWrap(true);
     steps->addWidget(target, row, 1);
@@ -140,15 +141,15 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   };
   auto* step_buttons = new QHBoxLayout;
   for (const auto& [key, label, tip] : kSteps) {
-    auto* button = new QPushButton(label, processing_);
-    button->setToolTip(tip);
+    auto* button = new QPushButton(QObject::tr(label), processing_);
+    button->setToolTip(QObject::tr(tip));
     QObject::connect(button, &QPushButton::clicked, dock_, [this, key = key, label = label] { toggle_step(key, label); });
     step_buttons->addWidget(button);
     steps_[key] = {add_step_row(label), button};
   }
-  floor_ = add_step_row("floor this frame");
-  filled_ = add_step_row("filled this frame");
-  fitted_ = add_step_row("camera (fitted)");
+  floor_ = add_step_row(srf_viz::i18n::tr_later("floor this frame"));
+  filled_ = add_step_row(srf_viz::i18n::tr_later("filled this frame"));
+  fitted_ = add_step_row(srf_viz::i18n::tr_later("camera (fitted)"));
   steps->addLayout(step_buttons, steps->rowCount(), 0, 1, 2);
   steps->setColumnStretch(1, 1);
   grid->addWidget(processing_, grid->rowCount(), 0, 1, 2);
@@ -178,7 +179,7 @@ void RealSenseQtPlugin::toggle(const char* key, const char* parameter) {
   std::string error;
   const bool ok = host_->model().set_parameters(camera_node_, {{parameter, srf_engine::ParamValue{!on}}}, error);
   host_->window().statusBar()->showMessage(
-      ok ? QString("%1: %2").arg(parameter, !on ? "on" : "off") : QString("%1: %2").arg(parameter, QString::fromStdString(error)), 4000);
+      ok ? QString("%1: %2").arg(parameter, !on ? QObject::tr("on") : QObject::tr("off")) : QString("%1: %2").arg(parameter, QString::fromStdString(error)), 4000);
 }
 
 void RealSenseQtPlugin::toggle_step(const char* key, const char* label) {
@@ -191,7 +192,7 @@ void RealSenseQtPlugin::toggle_step(const char* key, const char* label) {
   std::string error;
   const bool ok = host_->model().set_parameters(depth_processor_, {{key, srf_engine::ParamValue{!on}}}, error);
   host_->window().statusBar()->showMessage(
-      ok ? QString("%1: %2").arg(label, !on ? "on" : "off") : QString("%1: %2").arg(label, QString::fromStdString(error.empty() ? "failed" : error)), 4000);
+      ok ? QString("%1: %2").arg(QObject::tr(label), !on ? QObject::tr("on") : QObject::tr("off")) : QString("%1: %2").arg(QObject::tr(label), error.empty() ? QObject::tr("failed") : QString::fromStdString(error)), 4000);
 }
 
 void RealSenseQtPlugin::refresh_processing() {
@@ -208,11 +209,11 @@ void RealSenseQtPlugin::refresh_processing() {
   for (const auto& [key, label, tip] : kSteps) {
     const bool on = view->steps[key];
     auto [row, button] = steps_[key];
-    row->setText(!live ? QString("-") : on ? colored("#54d18c", "on") : colored("#ffb36b", "off"));
-    button->setText(QString("%1 %2").arg(label, on ? "off" : "on"));
+    row->setText(!live ? QString("-") : on ? colored("#54d18c", QObject::tr("on")) : colored("#ffb36b", QObject::tr("off")));
+    button->setText((on ? QObject::tr("%1 off") : QObject::tr("%1 on")).arg(QObject::tr(label)));
   }
   if (!live) {
-    steps_["mask"].first->setText(QString("- (no %1)").arg(QString::fromStdString(pose_topic_)));
+    steps_["mask"].first->setText(QObject::tr("- (no %1)").arg(QString::fromStdString(pose_topic_)));
     floor_->setText("-");
     filled_->setText("-");
     return;
@@ -232,7 +233,7 @@ void RealSenseQtPlugin::refresh() {
     stale = !status || Clock::now() - state_->at > kNoData;
   }
   if (stale) {
-    status_->setText(QString("<span style='color:#8e9bb0'>no data (%1)</span>").arg(QString::fromStdString(status_name_).toHtmlEscaped()));
+    status_->setText("<span style='color:#8e9bb0'>" + QObject::tr("no data (%1)").arg(QString::fromStdString(status_name_).toHtmlEscaped()) + "</span>");
     for (QLabel* label : {color_, depth_, frames_, device_, topics_, streams_}) label->setText("-");
     return;
   }
@@ -241,19 +242,19 @@ void RealSenseQtPlugin::refresh() {
   status_->setText(QString("<span style='color:%1'>%2</span>")
                        .arg(level_color(status->level), QString::fromStdString(status->message.empty() ? "-" : status->message).toHtmlEscaped()));
   const auto stream = [&](const char* fps, const char* age) {  // 프레임이 2 초 넘게 늦으면 경고 색 (web 과 같다)
-    const QString text = QString("<b>%1 fps</b> · age %2 s").arg(value(values, fps), value(values, age));
+    const QString text = QObject::tr("<b>%1 fps</b> · age %2 s").arg(value(values, fps), value(values, age));
     return value(values, age).toDouble() > 2 ? QString("<span style='color:#ffb36b'>%1</span>").arg(text) : text;
   };
   color_->setText(stream("color_fps", "color_age"));
   depth_->setText(stream("depth_fps", "depth_age"));
-  frames_->setText(QString("color %1 · depth %2").arg(value(values, "color_frames"), value(values, "depth_frames")));
+  frames_->setText(QObject::tr("color %1 · depth %2").arg(value(values, "color_frames"), value(values, "depth_frames")));
   device_->setText(QString("serial %1 · fw %2").arg(value(values, "serial"), value(values, "firmware")));
   topics_->setText(QString("%1\n%2").arg(value(values, "color_topic"), value(values, "depth_topic")));
-  streams_->setText(QString("color %1 · depth %2 · point cloud %3")
-                        .arg(value(values, "color_enabled"), value(values, "depth_enabled"), value(values, "pointcloud")));
-  for (auto [button, key, label] : {std::tuple{color_button_, "color_enabled", "color"}, std::tuple{depth_button_, "depth_enabled", "depth"},
-                                    std::tuple{cloud_button_, "pointcloud", "point cloud"}})
-    button->setText(QString("%1 %2").arg(label, value(values, key) == "on" ? "off" : "on"));
+  streams_->setText(QObject::tr("color %1 · depth %2 · point cloud %3")
+                        .arg(QObject::tr(qPrintable(value(values, "color_enabled"))), QObject::tr(qPrintable(value(values, "depth_enabled"))), QObject::tr(qPrintable(value(values, "pointcloud")))));
+  for (auto [button, key, label] : {std::tuple{color_button_, "color_enabled", srf_viz::i18n::tr_later("color")}, std::tuple{depth_button_, "depth_enabled", srf_viz::i18n::tr_later("depth")},
+                                    std::tuple{cloud_button_, "pointcloud", srf_viz::i18n::tr_later("point cloud")}})
+    button->setText((value(values, key) == "on" ? QObject::tr("%1 off") : QObject::tr("%1 on")).arg(QObject::tr(label)));
 }
 
 void register_qt_plugin(srf_viz::qt::VizPluginRegistry& registry, std::string status_name, std::string camera_node,

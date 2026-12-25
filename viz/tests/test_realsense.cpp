@@ -21,8 +21,8 @@ SRF_TEST(realsense_screen_shows_device_values) {
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
   drive.press("v");  // 탭 글자 = 바로 그 탭
-  CHECK(drive.shows("메인 › RealSense Camera"));
-  CHECK(drive.shows("RealSense D435: 데이터 없음"));
+  CHECK(drive.shows("Main › RealSense camera"));
+  CHECK(drive.shows("RealSense D435: no data"));
 
   msgs::DiagnosticArray array;
   msgs::DiagnosticStatus other;  // 다른 장치 — 보이면 안 된다
@@ -40,8 +40,8 @@ SRF_TEST(realsense_screen_shows_device_values) {
     drive.draw();
   }
   CHECK(drive.shows("RealSense D435  warming up"));
-  CHECK(drive.shows("색           30.0 fps · 나이 0.03 s"));
-  CHECK(drive.shows("장치         serial 123456 · fw 5.13"));
+  CHECK(drive.shows("color        30.0 fps · age 0.03 s"));
+  CHECK(drive.shows("device       serial 123456 · fw 5.13"));
   CHECK(drive.shows("SHOULD_NOT_SHOW") == false);
 
   array.status[1].message = "disconnected - looking for it (12 s): no camera on USB - plug it in";  // the driver's own words, whole

@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The text of the viewer plugins is English in the source and shown in the language of the viewer (Korean: `lang/ko.json`; see "Texts in other languages" of srf-engine).
 - The web viewer's camera tab and the terminal viewer's screen are called "RealSense Camera" (were "Camera" and "RealSense (카메라)"). Their ids (`camera`, `realsense`) are unchanged, so stored layouts keep working.
 - Name remapping (`Context::Options::remappings` of srf-engine) also covers the topics the sensor publishes: color, depth and diagnostics. The point cloud keeps working when color or depth is renamed.
 - The node headers end in `_node` like their classes: `realsense_srf/nodes/realsense.hpp` → `realsense_node.hpp`, `nodes/depth_processor.hpp` → `depth_processor_node.hpp` (`RealSenseNode`, `DepthProcessorNode` unchanged).

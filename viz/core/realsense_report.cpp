@@ -3,6 +3,7 @@
 #include <exception>
 #include <string>
 
+#include "srf_viz/core/i18n.hpp"
 #include "srf_viz/core/models/diagnostics/device_status.hpp"
 #include "srf_viz/core/models/diagnostics/diagnostics_row.hpp"
 
@@ -32,14 +33,14 @@ srf_viz::core::Lines RealSenseReport::lines() const {
                    srf_viz::core::DiagnosticsRow::level_tone(status.level), true});
   lines.push_back({""});
   const auto get = [&status](const char* key) { return srf_viz::core::DeviceStatus::value(status, key); };
-  const auto stream = [&get](const char* fps, const char* age) { return get(fps) + " fps · 나이 " + get(age) + " s"; };
-  lines.push_back({row("색") + stream("color_fps", "color_age"), Tone::Normal, true});
-  lines.push_back({row("깊이") + stream("depth_fps", "depth_age"), Tone::Normal, true});
-  lines.push_back({row("프레임") + "색 " + get("color_frames") + " · 깊이 " + get("depth_frames")});
-  lines.push_back({row("장치") + "serial " + get("serial") + " · fw " + get("firmware"), Tone::Dim});
-  lines.push_back({row("토픽") + get("color_topic") + " · " + get("depth_topic"), Tone::Dim});
+  const auto stream = [&get](const char* fps, const char* age) { return srf_viz::i18n::text("%s fps · age %s s", get(fps).c_str(), get(age).c_str()); };
+  lines.push_back({row(srf_viz::tr("color")) + stream("color_fps", "color_age"), Tone::Normal, true});
+  lines.push_back({row(srf_viz::tr("depth")) + stream("depth_fps", "depth_age"), Tone::Normal, true});
+  lines.push_back({row(srf_viz::tr("frames")) + srf_viz::i18n::text("color %s · depth %s", get("color_frames").c_str(), get("depth_frames").c_str())});
+  lines.push_back({row(srf_viz::tr("device")) + "serial " + get("serial") + " · fw " + get("firmware"), Tone::Dim});
+  lines.push_back({row(srf_viz::tr("topics")) + get("color_topic") + " · " + get("depth_topic"), Tone::Dim});
   // 켜고 끄기는 웹 · Qt 패널에서 (RealSenseNode 파라미터 enable_color · enable_depth · pointcloud)
-  lines.push_back({row("스트림") + "색 " + get("color_enabled") + " · 깊이 " + get("depth_enabled") + " · 점구름 " + get("pointcloud")});
+  lines.push_back({row(srf_viz::tr("streams")) + srf_viz::i18n::text("color %s · depth %s · point cloud %s", srf_viz::tr(get("color_enabled").c_str()), srf_viz::tr(get("depth_enabled").c_str()), srf_viz::tr(get("pointcloud").c_str()))});
   return lines;
 }
 
