@@ -21,6 +21,7 @@
 #include "core/depth_processing_view.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/translator.hpp"
 
 namespace realsense_srf::viz {
 
@@ -99,7 +100,7 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   grid->setVerticalSpacing(3);
   const auto add_row = [&](const char* label, QLabel*& target) {
     const int row = grid->rowCount();
-    grid->addWidget(new QLabel(QObject::tr(label), panel), row, 0);
+    grid->addWidget(srf_viz::qt::say(new QLabel(panel), label), row, 0);
     target = new QLabel("-", panel);
     target->setTextInteractionFlags(Qt::TextSelectableByMouse);
     target->setWordWrap(true);
@@ -117,8 +118,8 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   for (auto [button, key, parameter, label] : {std::tuple{&color_button_, "color_enabled", "enable_color", srf_viz::i18n::tr_later("realsense-srf.common.color")},
                                                std::tuple{&depth_button_, "depth_enabled", "enable_depth", srf_viz::i18n::tr_later("realsense-srf.common.depth")},
                                                std::tuple{&cloud_button_, "pointcloud", "pointcloud", srf_viz::i18n::tr_later("realsense-srf.realsense.point_cloud")}}) {
-    *button = new QPushButton(QObject::tr(label), panel);
-    (*button)->setToolTip(QObject::tr("realsense-srf.realsense.realsensenode_parameter").arg(QString::fromStdString(camera_node_), parameter));
+    *button = srf_viz::qt::say(new QPushButton(panel), label);
+    srf_viz::qt::on_language(*button, [this, made = *button, parameter = parameter] { made->setToolTip(QObject::tr("realsense-srf.realsense.realsensenode_parameter").arg(QString::fromStdString(camera_node_), parameter)); });
     QObject::connect(*button, &QPushButton::clicked, dock_, [this, key, parameter] { toggle(key, parameter); });
     buttons->addWidget(*button);
   }
@@ -133,7 +134,7 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   steps->setVerticalSpacing(3);
   const auto add_step_row = [&](const char* label) {
     const int row = steps->rowCount();
-    steps->addWidget(new QLabel(QObject::tr(label), processing_), row, 0);
+    steps->addWidget(srf_viz::qt::say(new QLabel(processing_), label), row, 0);
     auto* target = new QLabel("-", processing_);
     target->setWordWrap(true);
     steps->addWidget(target, row, 1);
@@ -141,8 +142,8 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   };
   auto* step_buttons = new QHBoxLayout;
   for (const auto& [key, label, tip] : kSteps) {
-    auto* button = new QPushButton(QObject::tr(label), processing_);
-    button->setToolTip(QObject::tr(tip));
+    auto* button = srf_viz::qt::say(new QPushButton(processing_), label);
+    srf_viz::qt::say(button, tip, "toolTip");
     QObject::connect(button, &QPushButton::clicked, dock_, [this, key = key, label = label] { toggle_step(key, label); });
     step_buttons->addWidget(button);
     steps_[key] = {add_step_row(label), button};
