@@ -69,7 +69,7 @@ translation:
   "realsense-srf.realsense_camera.points": "points"
   "realsense-srf.realsense_camera.points_2": "%s points · %s"
   "realsense-srf.realsense_camera.reset_view": "Reset view"
-  "realsense-srf.realsense_camera.show_the_camera_of_this": "Show the camera of this robot. Off: folded, and its camera topics are not received"
+  "realsense-srf.realsense_camera.show_the_camera_of_this": "Show the camera of this app. Off: folded, and its camera topics are not received"
   "realsense-srf.realsense_camera.stalled": "stalled"
   "realsense-srf.realsense_camera.streaming": "streaming"
   "realsense-srf.realsense_camera.subscribe_off_not_received_from": "Subscribe: %s (off: not received from this app)"

@@ -69,7 +69,7 @@ translation:
   "realsense-srf.realsense_camera.points": "점"
   "realsense-srf.realsense_camera.points_2": "점 %s개 · %s"
   "realsense-srf.realsense_camera.reset_view": "처음으로"
-  "realsense-srf.realsense_camera.show_the_camera_of_this": "이 로봇의 카메라 보기. 끄면 접고 이 앱의 카메라 토픽을 받지 않는다"
+  "realsense-srf.realsense_camera.show_the_camera_of_this": "이 앱의 카메라 보기. 끄면 접고 이 앱의 카메라 토픽을 받지 않는다"
   "realsense-srf.realsense_camera.stalled": "멈춤"
   "realsense-srf.realsense_camera.streaming": "받는 중"
   "realsense-srf.realsense_camera.subscribe_off_not_received_from": "구독: %s (끄면 이 앱의 것은 받지 않는다)"
