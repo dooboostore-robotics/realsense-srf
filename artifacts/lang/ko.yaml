@@ -1,4 +1,4 @@
-extends: default.yaml
+extends: ./default.yaml
 translation:
   "realsense-srf.common.color": "색"
   "realsense-srf.common.color_depth": "색 %s · 깊이 %s"
