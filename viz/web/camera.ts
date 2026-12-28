@@ -1,5 +1,5 @@
-import { say, t } from '../i18n.js';
-import { element } from './util.js';
+import { say, t } from 'srf-viz/i18n';
+import { element } from 'srf-viz/util';
 
 // RealSense camera view (the "RealSense Camera" tab): color, depth and the colored point cloud of RealSenseNode.
 //   Color   <color> — JPEG (real camera) or rgb8/bgr8 (simulator).
@@ -48,7 +48,7 @@ const STYLE = `
 const DEPTH_LUT = new Uint8Array(256 * 3);
 for (let i = 0; i < 256; ++i) {
   const t = i / 255;
-  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
   DEPTH_LUT[i * 3] = Math.round(clamp(1.5 - Math.abs(4 * t - 3)) * 255);
   DEPTH_LUT[i * 3 + 1] = Math.round(clamp(1.5 - Math.abs(4 * t - 2)) * 255);
   DEPTH_LUT[i * 3 + 2] = Math.round(clamp(1.5 - Math.abs(4 * t - 1)) * 255);
@@ -62,8 +62,20 @@ function installStyle() {
   document.head.append(style);
 }
 
+type Image = SrfViz.Messages[17];
+type Cloud = SrfViz.Messages[21];
+type Pane = ReturnType<typeof makePane>;
+type Stream = 'color' | 'depth' | 'points';
+export type CameraHost = {
+  onTopic(name: string, callback: (cloud: Cloud, origin?: string) => void, options: { kind: typeof KIND_POINT_CLOUD; qos: string; allOrigins: true }): () => void;
+  onTopic(name: string, callback: (image: Image, origin?: string) => void, options: { allOrigins: true }): () => void;
+  subscribeTopic(name: string): Promise<unknown>;
+  unsubscribeTopic(name: string): Promise<unknown>;
+  addView(options: SrfViz.ViewOptions): SrfViz.View & { tab: HTMLElement };
+} & SrfViz.Host;
+
 // One pane: header (name · size), image, legend (what it shows and how) — all three panes look the same
-function makePane(parent, name, legendText) {
+function makePane(parent: ParentNode, name: SrfViz.Said, legendText: SrfViz.Said) {
   const pane = element('div', 'rs-camera-pane');
   const head = element('div', 'rs-camera-head');
   const info = element('div', 'info', t('realsense-srf.realsense_camera.waiting'));
@@ -76,13 +88,12 @@ function makePane(parent, name, legendText) {
   const legend = element('div', 'rs-camera-legend', legendText);
   pane.append(head, stage, legend);
   parent.append(pane);
-  return { pane, head, info, canvas, context: canvas.getContext('2d'), empty, legend };
+  return { pane, head, info, canvas, context: canvas.getContext('2d')!, empty, legend };
 }
 
-// topics: { title, color, depth, process, points }
 // App 여럿 (로봇 여럿 · viz): 헤더에서 고른 대상 App 마다 카메라 한 벌 (Color · Depth · Point Cloud) 을 따로 그린다 —
 //   한 화면에 여러 App 의 영상이 섞여 번갈아 보이지 않게. 이 화면이 따로 고르지 않는다 (로봇 App 이 없으면 카메라를 보내는 첫 App)
-export function initCamera(host, topics) {
+export function initCamera(host: CameraHost, topics: { title: string; color: string; depth: string; process: string; points: string }) {
   installStyle();
   const source = 'RealSense';
   // Topics the robot already announces are not subscribed by onTopic alone — register them explicitly
@@ -92,10 +103,10 @@ export function initCamera(host, topics) {
   const view = host.addView({ id: 'camera', title: t('realsense-srf.common.realsense_camera'), apps: 'none' });  // 보일 App = 헤더 대상
   const root = element('div', 'rs-camera');
   const toolbar = element('div', 'rs-camera-toolbar');
-  const fpsText = (v) => (v > 0 ? `${v} fps` : '-');
+  const fpsText = (v: number) => (v > 0 ? `${v} fps` : '-');
   // 구독 체크 (이 게이트웨이가 로봇에서 받을지): 켜고 끄는 것 (카메라가 내는지) 은 RealSense 패널 (enable_color · enable_depth · pointcloud) 에서
-  const subscribeStat = (label, ...names) => {
-    const stat = document.createElement('label');
+  const subscribeStat = (label: SrfViz.Said, ...names: string[]) => {
+    const stat = Object.assign(document.createElement('label'), { update() {} });
     stat.className = 'stat';
     say(stat, t('realsense-srf.realsense_camera.subscribe_unchecked_not_received_here', names.join(' · ')), 'title');
     const box = document.createElement('input');
@@ -125,13 +136,13 @@ export function initCamera(host, topics) {
   const visible = () => view.panel.classList.contains('active');
 
   // ---- 보일 App = 헤더 대상 중 카메라를 보내는 것 (★ 먼저) ----
-  const senders = new Set();  // 카메라를 보낸 적 있는 App (꼬리표)
-  const nameOf = (origin) => (host.apps?.() || []).find((app) => app.origin === origin)?.name || origin;
+  const senders = new Set<string>();  // 카메라를 보낸 적 있는 App (꼬리표)
+  const nameOf = (origin: string) => (host.apps?.() || []).find((app) => app.origin === origin)?.name || origin;
   const shown = () => {
     const targets = host.targets?.() || [];
     const reference = host.reference?.();
     if (!targets.length) return [...senders].sort().slice(0, 1);
-    return [...targets].sort((a, b) => (b === reference) - (a === reference) || a.localeCompare(b));
+    return [...targets].sort((a, b) => Number(b === reference) - Number(a === reference) || a.localeCompare(b));
   };
   let appsSignature = '';
   const renderApps = () => {  // 위 줄: 무엇을 보이는지만 (고르기는 헤더)
@@ -147,11 +158,11 @@ export function initCamera(host, topics) {
   // ---- App 한 벌: Color · Depth · Point Cloud ----
   const legendRaw = t('realsense-srf.realsense_camera.depth_0_2_m_blue', topics.depth);
   const legendAligned = t('realsense-srf.realsense_camera.depth_0_2_m_blue_2', topics.process);
-  const camSets = new Map();  // 꼬리표 → 한 벌
+  const camSets = new Map<string, ReturnType<typeof makeSet>>();  // 꼬리표 → 한 벌
   // App 마다 끄기 (topic/unsubscribe + app) 는 게이트웨이에서 거르기만 한다 — Wi-Fi 를 아끼려면 어느 창도 안 받는 토픽은 통째로 끊는다
-  const globalOn = {};
+  const globalOn: Partial<Record<Stream, boolean>> = {};
   function syncGlobal() {
-    for (const [key, names] of [['color', [topics.color]], ['depth', [topics.depth, topics.process]], ['points', [topics.points]]]) {
+    for (const [key, names] of [['color', [topics.color]], ['depth', [topics.depth, topics.process]], ['points', [topics.points]]] as const) {
       const on = [...camSets.values()].some((set) => set.wants(key));
       if (globalOn[key] === on || on) { globalOn[key] = on; continue; }  // 켜기는 App 단위 subscribe 가 이미 했다
       globalOn[key] = false;
@@ -163,10 +174,10 @@ export function initCamera(host, topics) {
   //   주소의 cameraoff=App 이름들 · cameraoff.<App 이름>=끈 창들 (color · depth · points)
   const camerasOff = new Set(host.router.getSearchParams().getAll('cameraoff'));
   const cameraTopics = [topics.color, topics.depth, topics.process, topics.points];
-  const subscribeApp = (name, on) => {
+  const subscribeApp = (name: string, on: boolean) => {
     for (const topic of cameraTopics) host.rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name: topic, app: name }).catch(() => {});
   };
-  function makeSet(origin) {
+  function makeSet(origin: string) {
     const block = element('div', 'rs-camera-set');
     const head = element('div', 'rs-camera-set-head');
     const linkStat = element('span', 'stat', t('realsense-srf.realsense_camera.waiting'));
@@ -199,8 +210,8 @@ export function initCamera(host, topics) {
     const depth = makePane(grid, t('realsense-srf.realsense_camera.depth'), legendRaw);
     const points = makePane(grid, t('realsense-srf.realsense_camera.point_cloud'), t('realsense-srf.realsense_camera.left_drag_orbit_right_or', topics.points));
     // 창마다 구독 체크 (이 App 의 그 토픽만 게이트웨이에서 받는다/끊는다). 탭이 안 보이거나 위 로봇 체크를 끄면 다 끊는다 — 영상은 Wi-Fi 로 무겁다
-    const paneTopics = [[color, 'color', [topics.color]], [depth, 'depth', [topics.depth, topics.process]], [points, 'points', [topics.points]]];
-    const paneBoxes = {};
+    const paneTopics: [Pane, Stream, string[]][] = [[color, 'color', [topics.color]], [depth, 'depth', [topics.depth, topics.process]], [points, 'points', [topics.points]]];
+    const paneBoxes = {} as Record<Stream, HTMLInputElement>;
     for (const [target, key, names] of paneTopics) {
       const box = document.createElement('input');
       box.type = 'checkbox';
@@ -215,7 +226,7 @@ export function initCamera(host, topics) {
       target.head.prepend(box);
       paneBoxes[key] = box;
     }
-    const subscribed = {};
+    const subscribed: Partial<Record<Stream, boolean>> = {};
     function applySubs() {
       for (const [, key, names] of paneTopics) {
         const on = visible() && showBox.checked && paneBoxes[key].checked;
@@ -226,16 +237,16 @@ export function initCamera(host, topics) {
       syncGlobal();
     }
     setTimeout(applySubs, 0);
-    const state = { colorFrames: 0, depthFrames: 0, lastColor: 0, lastDepth: 0, lastAligned: 0, pending: {}, last: {} };
+    const state = { colorFrames: 0, depthFrames: 0, lastColor: 0, lastDepth: 0, lastAligned: 0, pending: {} as Record<string, boolean>, last: {} as { color?: Image; depth?: Image; points?: Cloud } };
 
-    const sizeInfo = (target, w, h, bytes) => {
+    const sizeInfo = (target: Pane, w: number, h: number, bytes: number) => {
       target.empty.style.display = 'none';
       target.info.textContent = `${w}×${h} · ${(bytes / 1024).toFixed(0)} KB`;
     };
-    const fit = (target, w, h) => {
+    const fit = (target: Pane, w: number, h: number) => {
       if (target.canvas.width !== w || target.canvas.height !== h) target.canvas.width = w, target.canvas.height = h;
     };
-    function drawRgb(message, target) {
+    function drawRgb(message: Image, target: Pane) {
       if (message.encoding !== 'rgb8' && message.encoding !== 'bgr8') return false;
       const { width, height, data } = message;
       fit(target, width, height);
@@ -253,7 +264,7 @@ export function initCamera(host, topics) {
       sizeInfo(target, width, height, data.length);
       return true;
     }
-    function drawJpeg(message, target, label) {
+    function drawJpeg(message: Image, target: Pane, label: string) {
       if (state.pending[label]) return;
       state.pending[label] = true;
       createImageBitmap(new Blob([message.data], { type: 'image/jpeg' })).then((bitmap) => {
@@ -263,12 +274,12 @@ export function initCamera(host, topics) {
         sizeInfo(target, message.width, message.height, message.data.length);
       }).catch(() => { say(target.info, t('realsense-srf.realsense_camera.cannot_read_the_jpeg')); }).finally(() => { state.pending[label] = false; });
     }
-    function drawColor(message) {
+    function drawColor(message: Image) {
       if (!message || !message.data) return void (say(color.info, t('realsense-srf.realsense_camera.waiting')));
       if (message.encoding === 'jpeg') drawJpeg(message, color, 'color');
       else if (!drawRgb(message, color)) say(color.info, t('realsense-srf.realsense_camera.cannot_show', message.encoding));
     }
-    function drawDepth(message) {
+    function drawDepth(message: Image) {
       if (message && message.data && message.encoding === '16UC1;zlib') {  // depth is zlib-compressed on the wire (srf topic_codec)
         new Response(new Blob([message.data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
           .then((raw) => drawDepth({ ...message, encoding: '16UC1', data: new Uint8Array(raw) }))
@@ -298,7 +309,7 @@ export function initCamera(host, topics) {
     // ---- point cloud: points in the depth optical frame (x right · y down · z forward), orbited by a virtual camera ----
     const HOME = 0.6;
     const orbit = { yaw: 0, pitch: 0, distance: HOME, center: [0, 0, HOME] };
-    const cloud = { xyz: null, rgb: null, count: 0, received: 0, frames: 0, frame: '' };
+    const cloud = { xyz: null! as Float32Array, rgb: null! as Uint32Array, count: 0, received: 0, frames: 0, frame: '' };
     const pointsOn = () => performance.now() - cloud.received < 2500;
     points.canvas.width = 640;
     points.canvas.height = 360;
@@ -309,8 +320,8 @@ export function initCamera(host, topics) {
     const tools = element('div', 'tools');
     points.info.replaceWith(tools);
     tools.append(points.info, resetView);
-    function parseCloud(message) {
-      const field = (name) => message.fields.find((f) => f.name === name);
+    function parseCloud(message: Cloud) {
+      const field = (name: string) => message.fields.find((f) => f.name === name);
       const fx = field('x'), fy = field('y'), fz = field('z'), frgb = field('rgb');
       const count = message.width * message.height, step = message.point_step;
       if (!fx || !fy || !fz || !step || message.data.length < count * step) return false;
@@ -356,7 +367,7 @@ export function initCamera(host, topics) {
       points.empty.style.display = cloud.count ? 'none' : '';
       say(points.info, t('realsense-srf.realsense_camera.points_2', cloud.count.toLocaleString(), cloud.frame));
     }
-    let dragging = null;
+    let dragging: { x: number; y: number; pan: boolean } | null = null;
     points.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     points.canvas.addEventListener('pointerdown', (event) => {
       dragging = { x: event.clientX, y: event.clientY, pan: event.button === 2 || event.shiftKey };
@@ -393,14 +404,14 @@ export function initCamera(host, topics) {
     const alignedFresh = () => performance.now() - state.lastAligned < 1000;
     const setApi = {
       block,
-      color(message) {
+      color(message: Image) {
         if (!showBox.checked) return;
         state.colorFrames += 1;
         state.lastColor = performance.now();
         state.last.color = message;
         if (visible()) drawColor(message);
       },
-      depth(message, aligned) {
+      depth(message: Image, aligned: boolean) {
         if (!showBox.checked) return;
         if (aligned) state.lastAligned = performance.now();
         else if (alignedFresh()) return;  // while processed depth arrives the raw one is neither drawn nor counted
@@ -410,7 +421,7 @@ export function initCamera(host, topics) {
         state.last.depth = message;
         if (visible()) drawDepth(message);
       },
-      points(message) {
+      points(message: Cloud) {
         if (!showBox.checked) return;
         cloud.received = performance.now();
         cloud.frames += 1;
@@ -429,12 +440,12 @@ export function initCamera(host, topics) {
     return {
       ...setApi,
       applySubs,
-      wants: (key) => subscribed[key] === true,
+      wants: (key: Stream) => subscribed[key] === true,
       tick() {
         say(rateStat, t('realsense-srf.realsense_camera.color_depth_points', fpsText(state.colorFrames), fpsText(state.depthFrames), fpsText(cloud.frames)));
         state.colorFrames = 0, state.depthFrames = 0, cloud.frames = 0;
         const now = performance.now();
-        const set = (text, level) => { say(linkStat, text); linkStat.className = `stat ${level}`; };
+        const set = (text: SrfViz.Said, level: string) => { say(linkStat, text); linkStat.className = `stat ${level}`; };
         if (!showBox.checked) set(t('realsense-srf.realsense_camera.hidden_not_received'), 'warn');
         else if (!state.lastColor && !state.lastDepth) set(t('realsense-srf.realsense_camera.no_camera_messages'), 'warn');
         else if (now - Math.max(state.lastColor, state.lastDepth) > 2500) set(t('realsense-srf.realsense_camera.stalled'), 'bad');
@@ -449,7 +460,7 @@ export function initCamera(host, topics) {
     for (const [origin, set] of camSets) if (!want.includes(origin)) { set.block.remove(); camSets.delete(origin); }
     for (const origin of want) {
       if (!camSets.has(origin)) camSets.set(origin, makeSet(origin));
-      sets.append(camSets.get(origin).block);  // 이름 차례로 다시 놓는다
+      sets.append(camSets.get(origin)!.block);  // 이름 차례로 다시 놓는다
     }
     if (!want.length) sets.replaceChildren(element('div', 'rs-camera-empty', senders.size ? t('realsense-srf.realsense_camera.the_targets_send_no_camera') : t('realsense-srf.realsense_camera.no_camera_messages')));
     else sets.querySelector(':scope > .rs-camera-empty')?.remove();
@@ -457,15 +468,15 @@ export function initCamera(host, topics) {
     if (visible()) for (const set of camSets.values()) set.redraw();
   }
   window.addEventListener('app-targets', syncSets);  // 헤더에서 대상 · ★ 을 바꾸면 따라간다
-  const route = (handler) => (message, origin = '') => {
+  const route = <T>(handler: (set: ReturnType<typeof makeSet>, message: T) => void) => (message: T, origin = '') => {
     if (!senders.has(origin)) { senders.add(origin); syncSets(); }
     const set = camSets.get(origin);
     if (set) handler(set, message);
   };
-  host.onTopic(topics.color, route((set, message) => set.color(message)), { allOrigins: true });
-  host.onTopic(topics.depth, route((set, message) => set.depth(message, false)), { allOrigins: true });
-  host.onTopic(topics.process, route((set, message) => set.depth(message, true)), { allOrigins: true });
-  host.onTopic(topics.points, route((set, message) => set.points(message)), { kind: KIND_POINT_CLOUD, qos: 'sensor', allOrigins: true });
+  host.onTopic(topics.color, route((set, message: Image) => set.color(message)), { allOrigins: true });
+  host.onTopic(topics.depth, route((set, message: Image) => set.depth(message, false)), { allOrigins: true });
+  host.onTopic(topics.process, route((set, message: Image) => set.depth(message, true)), { allOrigins: true });
+  host.onTopic(topics.points, route((set, message: Cloud) => set.points(message)), { kind: KIND_POINT_CLOUD, qos: 'sensor', allOrigins: true });
   view.tab.addEventListener('click', () => { for (const set of camSets.values()) set.redraw(); });
   syncSets();
 

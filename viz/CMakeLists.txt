@@ -26,7 +26,8 @@ if(TARGET srf_viz::web AND NOT TARGET realsense_srf_viz_web)
   add_library(realsense_srf::viz_web ALIAS realsense_srf_viz_web)
   target_include_directories(realsense_srf_viz_web PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/web)
   target_link_libraries(realsense_srf_viz_web PUBLIC srf_viz::web)
-  target_compile_definitions(realsense_srf_viz_web PRIVATE REALSENSE_SRF_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/web/www")
+  target_compile_definitions(realsense_srf_viz_web PRIVATE REALSENSE_SRF_VIZ_WEB_WWW="${CMAKE_CURRENT_SOURCE_DIR}/../artifacts/viz/web")
+  srf_viz_web_library(realsense_srf_viz_web)  # web/*.ts → ../artifacts/viz/web/realsense_srf.js
 endif()
 
 if(TARGET srf_viz::tui AND TARGET realsense_srf_viz_core AND NOT TARGET realsense_srf_viz_tui)

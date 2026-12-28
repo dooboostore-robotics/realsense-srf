@@ -1,8 +1,8 @@
-import { say, t } from '../i18n.js';
-import { button, buttonRow, row, setLevel } from './util.js';
-import { initCamera } from './realsense_camera.js';
+import { say, t } from 'srf-viz/i18n';
+import { button, buttonRow, row, setLevel } from 'srf-viz/util';
+import { initCamera, type CameraHost } from './camera.ts';
 
-// RealSense panel (realsense_srf) and the "RealSense Camera" tab (realsense_camera.js — color · depth · point cloud):
+// RealSense panel (realsense_srf) and the "RealSense Camera" tab (camera.ts — color · depth · point cloud):
 //   camera     — the diagnostics status from RealSenseSensor: level, message, color/depth fps and frame age.
 //   streams    — color · depth · point cloud on/off (RealSenseNode enable_color · enable_depth · pointcloud through params/set;
 //                the state comes back in the same diagnostics status).
@@ -14,14 +14,14 @@ const params = new URL(import.meta.url).searchParams;
 const NAME = params.get('status') || 'RealSense D435';
 const NODE = params.get('node') || 'depth_processor';
 const CAMERA = params.get('camera') || 'realsense';
-const STREAMS = [  // [diagnostics key, RealSenseNode parameter, label]
+const STREAMS: [key: string, parameter: string, label: SrfViz.Said][] = [  // [diagnostics key, RealSenseNode parameter, label]
   ['color_enabled', 'enable_color', t('realsense-srf.common.color')],
   ['depth_enabled', 'enable_depth', t('realsense-srf.common.depth')],
   ['pointcloud', 'pointcloud', t('realsense-srf.realsense.point_cloud')],
 ];
-const POSE_TOPIC = `${params.get('process') || 'camera/depth/image_rect_raw/process'}/pose`;
+const POSE_TOPIC = `${params.get('process') || 'camera/depth/image_rect_raw/process'}/pose` as const;
 const LEVELS = ['ok', 'warn', 'bad'];
-const STEPS = [
+const STEPS: [key: string, label: SrfViz.Said, title: SrfViz.Said][] = [
   ['mask', t('realsense-srf.realsense.mask'), t('realsense-srf.realsense.drop_the_pixels_the_camera')],
   ['range_filter', t('realsense-srf.realsense.range'), t('realsense-srf.realsense.drop_depth_beyond_max_range')],
   ['floor_fit', t('realsense-srf.realsense.floor_fit'), t('realsense-srf.realsense.fit_the_floor_plane_each')],
@@ -29,15 +29,26 @@ const STEPS = [
   ['fill_holes', t('realsense-srf.realsense.fill_gaps'), t('realsense-srf.realsense.join_depth_broken_up_inside')],
 ];
 
+type Diagnostics = SrfViz.Messages[10];
+type Results = { results?: { successful: boolean; reason?: string }[] };
+/** 풀어 둔 점: 카메라 프레임의 것 (local) 과 map 으로 옮긴 것 (world, pose 로 옮겼다) */
+type Live = { local: Float32Array; rgb8: Uint8Array; count: number; world: Float32Array; pose: string | null };
+type RealsenseHost = {
+  onTopic(name: 'diagnostics', callback: (message: Diagnostics) => void): () => void;
+  onTopic(name: `${string}/pose`, callback: (message: SrfViz.Messages[2]) => void): () => void;
+  latest(name: string): (SrfViz.Messages[21] & { _live?: Live | null }) | undefined;
+  rpc(method: 'params/set', params: { node: string; parameters: Record<string, unknown> }): Promise<Results>;
+} & CameraHost;
+
 // 3D 탭: 카메라가 지금 보는 점 구름 (SLAM 모드와 상관없이 — RViz 의 PointCloud2 표시처럼). 받은 장마다 한 번 풀고, 카메라 프레임을 map 으로 옮겨 그린다
-function drawLivePoints(host, topic, info) {
+function drawLivePoints(host: RealsenseHost, topic: string, info: SrfViz.View3d) {
   const cloud = host.latest(topic);
   if (!cloud || !cloud.fields) return;
   const pose = host.frameTransform3d(cloud.header.frame);
   if (!pose) return;
   if (cloud._live === undefined) {
     cloud._live = null;
-    const field = (name) => cloud.fields.find((f) => f.name === name);
+    const field = (name: string) => cloud.fields.find((f) => f.name === name);
     const fx = field('x'), fy = field('y'), fz = field('z'), frgb = field('rgb');
     const count = cloud.width * cloud.height, step = cloud.point_step;
     if (fx && fy && fz && step && !cloud.is_bigendian && cloud.data.length >= count * step) {
@@ -69,7 +80,7 @@ function drawLivePoints(host, topic, info) {
   info.drawPoints?.({ key: 'camera_points', xyz: live.world, color: live.rgb8, channels: 3, count: live.count, frame: { x: 0, y: 0, z: 0, yaw: 0 }, size: [14, 1.5, 4] });
 }
 
-export function init(host) {
+function realsense(host: RealsenseHost) {
   const pointsTopic = params.get('points') || 'camera/depth/color/points';
   host.addOverlay({ key: 'camera_points', topics: ['camera/depth/color/points'], label: t('realsense-srf.realsense.camera_points_live'), tool: t('realsense-srf.realsense.points'), color: '#4fc3f7', order: 21, draw2d() {}, draw3d: (ctx, info) => drawLivePoints(host, pointsTopic, info) });
   initCamera(host, {
@@ -90,23 +101,23 @@ export function init(host) {
   // Streams on/off: the buttons set RealSenseNode's parameters; the state shows once the next diagnostics arrive (~1 s)
   const streamRow = row(body, t('realsense-srf.common.streams'));
   const streamButtons = buttonRow(body);
-  const streamToggles = {};
+  const streamToggles: Record<string, HTMLButtonElement> = {};
   for (const [key, param, label] of STREAMS) {
     const b = button(streamButtons, label, async () => {
       const values = new Map(((latest && latest.values) || []).map((entry) => [entry.key, entry.value]));
       const next = values.get(key) !== 'on';
       b.disabled = true;
       const r = await host.rpc('params/set', { node: CAMERA, parameters: { [param]: next } })
-        .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
+        .catch((error): Results => ({ results: [{ successful: false, reason: error.message }] }));
       b.disabled = false;
-      const result = (r.results || [])[0] || {};
+      const result: Partial<NonNullable<Results['results']>[number]> = (r.results || [])[0] || {};
       host.toast?.(result.successful ? t((tr) => `${tr(label)}: ${next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off')}`) : t((tr) => `${tr(label)}: ${result.reason || tr('realsense-srf.realsense.failed')}`));
     });
     say(b, t('realsense-srf.realsense.realsensenode_parameter_2', CAMERA, param), 'title');
     streamToggles[key] = b;
   }
 
-  let latest = null;
+  let latest: Diagnostics['status'][number] | null = null;
   let at = 0;
   const show = () => {
     if (!latest || performance.now() - at > 3000) {
@@ -115,7 +126,7 @@ export function init(host) {
       return;
     }
     const values = new Map((latest.values || []).map((entry) => [entry.key, entry.value]));
-    const get = (key) => values.get(key) ?? '-';
+    const get = (key: string) => values.get(key) ?? '-';
     const level = LEVELS[Math.min(latest.level, 2)];
     setLevel(status, latest.message || '-', level);
     setLevel(color, t('realsense-srf.common.fps_age_s', get('color_fps'), get('color_age')), Number(get('color_age')) > 2 ? 'warn' : '');
@@ -149,17 +160,17 @@ export function init(host) {
   const fillRow = row(section, t('realsense-srf.realsense.filled_this_frame'));
   const poseRow = row(section, t('realsense-srf.realsense.camera_fitted'));
   const buttons = buttonRow(section);
-  let state = {};
+  let state: Record<string, boolean> = {};
   let received = 0;
-  const toggles = {};
+  const toggles: Record<string, HTMLButtonElement> = {};
   for (const [key, label, title] of STEPS) {
     const b = button(buttons, label, async () => {
       b.disabled = true;
       const next = !state[key];
       const r = await host.rpc('params/set', { node: NODE, parameters: { [key]: next } })
-        .catch((error) => ({ results: [{ successful: false, reason: error.message }] }));
+        .catch((error): Results => ({ results: [{ successful: false, reason: error.message }] }));
       b.disabled = false;
-      const result = (r.results || [])[0] || {};
+      const result: Partial<NonNullable<Results['results']>[number]> = (r.results || [])[0] || {};
       host.toast?.(result.successful ? t((tr) => `${tr(label)}: ${next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off')}`) : t((tr) => `${tr(label)}: ${result.reason || tr('realsense-srf.realsense.failed')}`));
     });
     say(b, title, 'title');
@@ -189,10 +200,12 @@ export function init(host) {
     else if (p.fitted) setLevel(fitRow, t('realsense-srf.realsense.cm_corrected', Number(p.angle_deg).toFixed(2), (Number(p.dz_cm) >= 0 ? '+' : '') + Number(p.dz_cm).toFixed(1)), 'ok');
     else setLevel(fitRow, t('realsense-srf.common.not_fitted_too_few_floor'), 'warn');
     setLevel(fillRow, state.fill_holes ? `${Number(p.filled || 0)} px` : '-');
-    const at = (p.base_from_camera && p.base_from_camera.t) || [];
+    const at: number[] = (p.base_from_camera && p.base_from_camera.t) || [];
     setLevel(poseRow, at.length === 3 ? `${p.frame} · (${at.map((v) => Number(v).toFixed(3)).join(', ')}) m` : '-');
     showSteps();
   });
   window.addEventListener('app-reference', () => { received = 0; state = {}; section.style.display = 'none'; showSteps(); });
   setInterval(showSteps, 1000);
 }
+
+export const plugins = { realsense };

@@ -30,7 +30,7 @@ std::string module_path(const RealSenseWebOptions& o) {
   add("color", o.color_topic, defaults.color_topic);
   add("depth", o.depth_topic, defaults.depth_topic);
   add("points", o.points_topic, defaults.points_topic);
-  return "/plugins/realsense.js" + query;
+  return "/realsense_srf.js" + query;
 }
 
 }  // namespace
