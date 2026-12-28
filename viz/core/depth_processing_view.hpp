@@ -1,6 +1,6 @@
 #pragma once
 
-// RealSense 독의 "Depth processing" 칸 (Qt): DepthProcessorNode 가 내는 <process>/pose JSON 을 보일 글로 — web/index.ts 의 showSteps 와 같다.
+// RealSense 독의 "Depth processing" 칸 (Qt): DepthProcessorNode 가 내는 <process>/pose JSON 을 보일 글로 — web/front/index.ts 의 showSteps 와 같다.
 //   {steps:{mask, range_filter, floor_fit, body_filter, fill_holes}, fitted, angle_deg, dz_cm, filled, frame, base_from_camera:{t:[x,y,z]}}
 #include <cstdio>
 #include <map>
