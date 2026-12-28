@@ -14,6 +14,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <tuple>
 
 #include "srf_engine/math.hpp"
@@ -21,6 +22,7 @@
 #include "srf_engine/node.hpp"
 #include "core/depth_processing_view.hpp"
 #include "srf_viz/core/i18n.hpp"
+#include "srf_viz/qt/background.hpp"
 #include "srf_viz/qt/point_cloud_view.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
@@ -213,10 +215,7 @@ void RealSenseQtPlugin::toggle(const char* key, const char* parameter) {
       for (const auto& entry : state_->status->values)
         if (entry.key == key) on = entry.value == "on";
   }
-  std::string error;
-  const bool ok = host_->model().set_parameters(camera_node_, {{parameter, srf_engine::ParamValue{!on}}}, error);
-  host_->window().statusBar()->showMessage(
-      ok ? QString("%1: %2").arg(parameter, !on ? QObject::tr("realsense-srf.realsense.on") : QObject::tr("realsense-srf.realsense.off")) : QString("%1: %2").arg(parameter, QString::fromStdString(error)), 4000);
+  set_parameter(camera_node_, parameter, !on, parameter);
 }
 
 void RealSenseQtPlugin::toggle_step(const char* key, const char* label) {
@@ -226,10 +225,17 @@ void RealSenseQtPlugin::toggle_step(const char* key, const char* label) {
     const auto view = state_->pose ? parse_processing(*state_->pose) : std::nullopt;
     on = view && view->steps.count(key) != 0 && view->steps.at(key);
   }
-  std::string error;
-  const bool ok = host_->model().set_parameters(depth_processor_, {{key, srf_engine::ParamValue{!on}}}, error);
-  host_->window().statusBar()->showMessage(
-      ok ? QString("%1: %2").arg(QObject::tr(label), !on ? QObject::tr("realsense-srf.realsense.on") : QObject::tr("realsense-srf.realsense.off")) : QString("%1: %2").arg(QObject::tr(label), error.empty() ? QObject::tr("realsense-srf.realsense.failed") : QString::fromStdString(error)), 4000);
+  set_parameter(depth_processor_, key, !on, QObject::tr(label));
+}
+
+void RealSenseQtPlugin::set_parameter(const std::string& node, const char* parameter, bool on, const QString& label) {
+  srf_viz::qt::run_in_background(dock_, [&model = host_->model(), node, parameter = std::string(parameter), on] {
+    if (std::string error; !model.set_parameters(node, {{parameter, srf_engine::ParamValue{on}}}, error)) throw std::runtime_error(error);
+    return true;
+  }, [this, on, label](std::optional<bool> ok, const std::string& error) {
+    host_->window().statusBar()->showMessage(
+        QString("%1: %2").arg(label, !ok ? QString::fromStdString(error) : on ? QObject::tr("realsense-srf.realsense.on") : QObject::tr("realsense-srf.realsense.off")), 4000);
+  });
 }
 
 void RealSenseQtPlugin::refresh_processing() {

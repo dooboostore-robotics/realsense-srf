@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QString>
+
 #include <map>
 #include <memory>
 #include <string>
@@ -34,6 +36,7 @@ class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
 
   void toggle(const char* key, const char* parameter);
   void toggle_step(const char* key, const char* label);
+  void set_parameter(const std::string& node, const char* parameter, bool on, const QString& label);
   void refresh_processing();
 
   std::string status_name_;
