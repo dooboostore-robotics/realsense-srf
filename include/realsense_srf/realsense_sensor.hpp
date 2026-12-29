@@ -6,7 +6,7 @@
 
 #include "srf_engine/context.hpp"
 #include "srf_engine/parameter.hpp"
-#include "srf_engine/sensor/sensor.hpp"
+#include "srf_engine/device/sensor.hpp"
 
 namespace realsense_srf {
 
@@ -15,7 +15,7 @@ class RealSenseBaseHardware;
 // Sensor logic layer for RealSense.
 // Takes the latest color/depth frames from the physical device, publishes them as Image topics,
 // and reports the camera status to diagnostics every second.
-class RealSenseSensor final : public srf_engine::sensor::Sensor {
+class RealSenseSensor final : public srf_engine::device::Sensor {
  public:
   RealSenseSensor(srf_engine::Context& context, RealSenseBaseHardware& device,
                   std::string color_topic = "camera/color/image_raw",

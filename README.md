@@ -36,10 +36,10 @@ Intel **RealSense D400** depth camera driver for [srf](https://github.com/dooboo
 
 | Layer | Class / header | What it does |
 |---|---|---|
-| **Node** | `realsense_srf::RealSenseNode` | **The one thing to create.** Starts the camera, creates the sensor below and registers it with `context.sensors()`; unregisters on destruction. Configured through srf parameters. |
+| **Node** | `realsense_srf::RealSenseNode` | **The one thing to create.** Starts the camera, creates the sensor below and registers it with `context.devices()`; unregisters on destruction. Configured through srf parameters. |
 | Device | `realsense_srf::RealSenseHardware` | Streams color + depth through librealsense2. A worker thread decimates color and JPEG-encodes it, keeps depth as raw 16UC1 mm, and holds only the latest frame of each. |
 | Device interface | `realsense_srf::RealSenseBaseHardware` | What the sensor node talks to. Implement it to plug in a simulator stand-in. |
-| Sensor node | `realsense_srf::RealSenseSensor` | An `srf_engine::sensor::Sensor` that publishes color and depth `srf_engine::msgs::Image` topics and a `DiagnosticArray` once a second. |
+| Sensor node | `realsense_srf::RealSenseSensor` | An `srf_engine::device::Sensor` that publishes color and depth `srf_engine::msgs::Image` topics and a `DiagnosticArray` once a second. |
 | Frame helpers | `frame_encode.hpp` | JPEG encoding (libjpeg), nearest-neighbour decimation for RGB, and median decimation for Z16 (empty pixels left out, two surfaces never mixed). |
 | Depth helpers | `align_depth.hpp` | Header-only: re-project depth into the color camera (`align_depth_to_color`) and model the D435 stereo shadow (`stereo_shadow`). Unit-tested. |
 | Depth processing | `realsense_srf::DepthProcessorNode`, `depth_processing.hpp` | Optional second node: masks the robot's own pixels, limits range, fits the floor to correct the camera pose, drops the robot's body, fills small gaps and aligns depth to color — each step a parameter you can switch at runtime. See [Depth processing](#depth-processing). |
@@ -224,12 +224,12 @@ Add the library to your build as in [Getting started › 7](#7-use-it-in-your-pr
 ```cpp
 #include "realsense_srf/realsense_hardware.hpp"
 #include "realsense_srf/nodes/realsense_node.hpp"
-#include "srf_engine/sensor/sensor_manager.hpp"  // context.sensors()
+#include "srf_engine/device/device_manager.hpp"  // context.devices()
 
 realsense_srf::RealSenseHardware::Options options;   // device defaults below
 realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseHardware>(options));
 // ...create your other nodes, then run the hardware loops once:
-context.sensors().start();
+context.devices().start();
 ```
 
 That's it: the node publishes the topics above. Override names and rates with srf parameters (second and third constructor arguments are the node name and a parameter map):

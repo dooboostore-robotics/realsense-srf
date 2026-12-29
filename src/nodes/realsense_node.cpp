@@ -12,7 +12,7 @@
 #include "realsense_srf/realsense_base_hardware.hpp"
 #include "realsense_srf/realsense_sensor.hpp"
 #include "srf_engine/qos.hpp"
-#include "srf_engine/sensor/sensor_manager.hpp"
+#include "srf_engine/device/device_manager.hpp"
 
 namespace realsense_srf {
 
@@ -81,8 +81,8 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware
   // 바꾸면 센서를 그 주기로 다시 등록 (RealSenseSensor 는 start/stop 이 없어 카메라는 그대로 돈다)
   const double period = declare_parameter<double>("period", 1.0 / 30.0, positive, [this](const double& value) {
     if (!sensor_) return;
-    this->context().sensors().remove(this->name());
-    if (!this->context().sensors().add(*sensor_, this->name(), value)) {
+    this->context().devices().remove(this->name());
+    if (!this->context().devices().add(*sensor_, this->name(), value)) {
       logger().warn("RealSenseNode: could not re-register sensor '%s'", this->name().c_str());
     }
   });
@@ -136,14 +136,14 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware
                                               resolve_name(diagnostics_topic), depth_period.value());
   sensor_->set_switches(color_on_, depth_on_, pointcloud_on_);
   sensor_->set_depth_period(std::move(depth_period));
-  if (!context.sensors().add(*sensor_, this->name(), period)) {
+  if (!context.devices().add(*sensor_, this->name(), period)) {
     logger().warn("RealSenseNode: could not register sensor '%s' (name taken?)", this->name().c_str());
   }
 }
 
 RealSenseNode::~RealSenseNode() {
   shutdown();  // 구독 · 타이머 콜백이 아래에서 지우는 멤버를 더 만지지 못하게 (Node::~Node 는 멤버가 사라진 뒤에야 끊는다)
-  context().sensors().remove(name());
+  context().devices().remove(name());
   camera_.stop();
   {
     std::lock_guard<std::mutex> lock(mutex_);

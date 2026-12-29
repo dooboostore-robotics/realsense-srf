@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|
 | device worker | `RealSenseHardware::Impl::work` | One per `start()`. Asks librealsense for frames without waiting, every 5 ms while there are none |
 | librealsense's own | inside the SDK | Fills the frame queue; reports a change on USB |
-| sensor loop | `context.sensors()` → `RealSenseSensor::read` | One thread for all sensors of the app, every `period`. With simulated time there is no such thread: the thread that moves the time calls it |
+| sensor loop | `context.devices()` → `RealSenseSensor::read` | One thread for all sensors of the app, every `period`. With simulated time there is no such thread: the thread that moves the time calls it |
 | node callbacks | the strand of each node | Image subscriptions → `camera_info`, parameters, the diagnostics timer of `DepthProcessorNode` |
 | point cloud | `RealSenseNode::point_cloud_loop` | Newest depth image, color image within 0.02 s of it |
 | depth processing | `DepthProcessorNode::loop` | Newest depth image; older ones are skipped when it falls behind |

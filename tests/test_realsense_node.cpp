@@ -9,7 +9,7 @@
 #include "realsense_srf/nodes/realsense_node.hpp"
 #include "realsense_srf/realsense_base_hardware.hpp"
 #include "srf_engine/cloud_io.hpp"
-#include "srf_engine/sensor/sensor_manager.hpp"
+#include "srf_engine/device/device_manager.hpp"
 #include "srf_engine/time/time.hpp"
 #include "test_framework.hpp"
 
@@ -82,7 +82,7 @@ SRF_TEST(realsense_node_periods_live_topics_read_only) {  // ROS 2: period / dep
   FrameCamera camera;
   realsense_srf::RealSenseNode node(context, camera);
   srf_engine::Node client(context, "realsense_param_client");
-  CHECK(context.sensors().start());
+  CHECK(context.devices().start());
   const auto run_one_second = [&] {
     colors = 0, depths = 0;
     for (int i = 0; i < 200; ++i) time->advance(0.005);
@@ -110,7 +110,7 @@ SRF_TEST(realsense_node_periods_live_topics_read_only) {  // ROS 2: period / dep
   run_one_second();  // 100 Hz polls; depth every 4th poll (0.75 × 0.05 s)
   CHECK(colors.load() >= 80);
   CHECK(depths.load() >= 15);
-  context.sensors().stop();
+  context.devices().stop();
   context.shutdown();
 }
 
@@ -248,7 +248,7 @@ SRF_TEST(realsense_node_remapped_images_still_make_the_point_cloud) {  // the se
   t.header.frame_id = "camera_color_optical_frame";
   t.child_frame_id = "camera_depth_optical_frame";
   tf.send_transform(t);
-  CHECK(context.sensors().start());
+  CHECK(context.devices().start());
   for (int i = 0; i < 300 && (clouds.load() == 0 || health.load() == 0); ++i) {
     time->advance(0.01);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));  // the cloud is made on its own thread
@@ -258,6 +258,6 @@ SRF_TEST(realsense_node_remapped_images_still_make_the_point_cloud) {  // the se
   CHECK(clouds.load() > 0);
   CHECK(health.load() > 0);
   for (const auto& info : context.topics().topic_info()) CHECK(info.topic != "camera/color/image_raw" && info.topic != "camera/depth/image_rect_raw" && info.topic != "diagnostics");
-  context.sensors().stop();
+  context.devices().stop();
   context.shutdown();
 }

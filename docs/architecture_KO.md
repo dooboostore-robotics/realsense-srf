@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|
 | 장치 워커 | `RealSenseHardware::Impl::work` | `start()` 마다 하나. 기다리지 않고 librealsense 에 프레임을 묻는다. 없는 동안은 5 ms 마다 |
 | librealsense 의 것 | SDK 안 | 프레임 큐를 채우고 USB 의 변화를 알린다 |
-| 센서 루프 | `context.sensors()` → `RealSenseSensor::read` | 앱의 모든 센서에 스레드 하나, `period` 마다. 시뮬레이션 시각에서는 이 스레드가 없다: 시각을 움직이는 스레드가 부른다 |
+| 센서 루프 | `context.devices()` → `RealSenseSensor::read` | 앱의 모든 센서에 스레드 하나, `period` 마다. 시뮬레이션 시각에서는 이 스레드가 없다: 시각을 움직이는 스레드가 부른다 |
 | 노드 콜백 | 노드마다의 strand | 영상 구독 → `camera_info`, 파라미터, `DepthProcessorNode` 의 진단 타이머 |
 | 점구름 | `RealSenseNode::point_cloud_loop` | 가장 새 depth 영상과, 거기서 0.02 초 안의 color 영상 |
 | depth 처리 | `DepthProcessorNode::loop` | 가장 새 depth 영상. 밀리면 오래된 것은 건너뛴다 |

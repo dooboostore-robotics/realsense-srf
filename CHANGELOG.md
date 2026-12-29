@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The sensor is a `srf_engine::device::Sensor` and registers with `context.devices()` (was `context.sensors()`).
 - **Breaking**: one pattern for the names of all drivers: `RealSenseCamera` → `RealSenseBaseHardware`, `RealSenseDevice` → `RealSenseHardware`, `SimulatedRealSense` → `SimulatedRealSenseHardware`, and their files likewise (`..._hardware`, `..._sensor`); the folder `sim/` is `simulator/` (`realsense_srf/simulator/`, target `realsense_srf::simulator`, namespace `simulator`); target `realsense_srf::device` is `realsense_srf::hardware`, CMake option `REALSENSE_SRF_BUILD_HARDWARE`.
 - The depth picture of the web tab is drawn by `drawDepth` of srf-viz, and needs a srf-viz that has it. It looks as before.
 - The web plugin is written in TypeScript with SWC (`viz/web/front/*.ts`) and built into one file, `artifacts/viz/web/realsense_srf.js`, served as `/realsense_srf.js` (was `/plugins/realsense.js`). It looks and works as before, and needs a srf-viz that serves `/swc.js`.

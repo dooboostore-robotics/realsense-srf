@@ -36,10 +36,10 @@ ROS 2 스타일의 C++ 로보틱스 프레임워크 [srf](https://github.com/doo
 
 | 계층 | 클래스 / 헤더 | 하는 일 |
 |---|---|---|
-| **노드** | `realsense_srf::RealSenseNode` | **직접 만드는 건 이것 하나뿐이다.** 카메라를 시작하고, 아래의 센서를 만들어 `context.sensors()` 에 등록하며, 소멸될 때 등록을 해제한다. srf 파라미터로 설정한다. |
+| **노드** | `realsense_srf::RealSenseNode` | **직접 만드는 건 이것 하나뿐이다.** 카메라를 시작하고, 아래의 센서를 만들어 `context.devices()` 에 등록하며, 소멸될 때 등록을 해제한다. srf 파라미터로 설정한다. |
 | 장치 | `realsense_srf::RealSenseHardware` | librealsense2 로 color + depth 를 스트리밍한다. 작업 스레드가 color 를 decimation 하고 JPEG 로 인코딩하며, depth 는 16UC1 mm 원본 그대로 두고, 각각 최신 프레임 하나만 들고 있다. |
 | 장치 인터페이스 | `realsense_srf::RealSenseBaseHardware` | 센서 노드가 대화하는 상대다. 이걸 구현하면 시뮬레이터 대역을 끼울 수 있다. |
-| 센서 노드 | `realsense_srf::RealSenseSensor` | color 와 depth `srf_engine::msgs::Image` 토픽, 그리고 1초마다 `DiagnosticArray` 를 내는 `srf_engine::sensor::Sensor`. |
+| 센서 노드 | `realsense_srf::RealSenseSensor` | color 와 depth `srf_engine::msgs::Image` 토픽, 그리고 1초마다 `DiagnosticArray` 를 내는 `srf_engine::device::Sensor`. |
 | 프레임 헬퍼 | `frame_encode.hpp` | JPEG 인코딩 (libjpeg), RGB 는 최근접 이웃 decimation, Z16 은 가운뎃값 decimation (빈 화소는 빼고, 앞뒤 두 면을 섞지 않는다). |
 | Depth 헬퍼 | `align_depth.hpp` | 헤더 전용: depth 를 color 카메라로 재투영 (`align_depth_to_color`) 하고 D435 스테레오 그림자를 모델링 (`stereo_shadow`) 한다. 단위 테스트가 있다. |
 | Depth 처리 | `realsense_srf::DepthProcessorNode`, `depth_processing.hpp` | 선택적인 두 번째 노드: 로봇 자기 픽셀을 마스킹하고, 거리를 제한하고, 바닥을 맞춰 카메라 자세를 보정하고, 로봇 몸체를 지우고, 작은 빈틈을 메우고, depth 를 color 에 정렬한다 — 각 단계는 실행 중에 켜고 끌 수 있는 파라미터다. [Depth 처리](#depth-처리) 참고. |
@@ -224,12 +224,12 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 ```cpp
 #include "realsense_srf/realsense_hardware.hpp"
 #include "realsense_srf/nodes/realsense_node.hpp"
-#include "srf_engine/sensor/sensor_manager.hpp"  // context.sensors()
+#include "srf_engine/device/device_manager.hpp"  // context.devices()
 
 realsense_srf::RealSenseHardware::Options options;   // device 기본값은 아래 참고
 realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseHardware>(options));
 // ...다른 node 들을 만든 뒤, 하드웨어 루프를 한 번 시작:
-context.sensors().start();
+context.devices().start();
 ```
 
 이게 전부다: 노드가 위의 토픽들을 낸다. 이름과 주기는 srf 파라미터로 바꾼다 (생성자의 두 번째, 세 번째 인자가 노드 이름과 파라미터 맵이다):

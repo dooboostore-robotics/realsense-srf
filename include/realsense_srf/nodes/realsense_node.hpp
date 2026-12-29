@@ -22,7 +22,7 @@ namespace realsense_srf {
 class RealSenseBaseHardware;
 class RealSenseSensor;
 
-// The one thing to create: starts the camera, publishes its images and registers itself with context.sensors().
+// The one thing to create: starts the camera, publishes its images and registers itself with context.devices().
 // Hand it the real RealSenseHardware (owned) or any RealSenseBaseHardware, e.g. a simulator stand-in (borrowed).
 //
 // Colored point cloud (like ROS realsense2_camera pointcloud.enable): with pointcloud true, every depth frame also becomes

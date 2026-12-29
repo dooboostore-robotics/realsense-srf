@@ -25,7 +25,7 @@ RealSenseSensor::RealSenseSensor(srf_engine::Context& context, RealSenseBaseHard
                                  std::string color_topic, std::string depth_topic,
                                  std::string color_frame, std::string depth_frame,
                                  std::string diagnostics_topic, double depth_period)
-    : srf_engine::sensor::Sensor(context), device_(device), color_topic_(std::move(color_topic)),
+    : srf_engine::device::Sensor(context), device_(device), color_topic_(std::move(color_topic)),
       depth_topic_(std::move(depth_topic)), color_frame_(std::move(color_frame)),
       depth_frame_(std::move(depth_frame)), diagnostics_topic_(std::move(diagnostics_topic)),
       depth_period_(depth_period > 0.0 ? depth_period : 0.2) {}
