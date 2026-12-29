@@ -20,7 +20,7 @@ SRF_TEST(realsense_screen_shows_device_values) {
   app.install(std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>());
   srf_viz::tui::TuiDriver drive(app, 120, 30);
 
-  drive.press("v");  // 탭 글자 = 바로 그 탭
+  drive.open_tab("v");
   CHECK(drive.shows("Main › RealSense camera"));
   CHECK(drive.shows("RealSense D435: no data"));
 

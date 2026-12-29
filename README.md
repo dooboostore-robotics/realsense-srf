@@ -328,7 +328,7 @@ The web plugin also adds a **RealSense Camera** tab: color, depth (the processed
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
 | Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
-| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (main menu, key `v` → "RealSense Camera" screen) |
+| Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (main menu → "RealSense Camera" screen) |
 | Web | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (tab "RealSense Camera", panel "RealSense") |
 
 Each `register_*_plugin` takes an optional status name, the name in `diagnostics`, default `"RealSense D435"`. The Qt one also takes the names of the two nodes and the processed topic; the web one takes `RealSenseWebOptions{status_name, depth_processor, processed_topic, color_topic, depth_topic, points_topic}`. The web plugin is a `srf_viz::web::VizWebPlugin`: its `configure()` adds this repo's `artifacts/viz/web` (holding `realsense_srf.js`, built from `viz/web/front/*.ts`) to the gateway's static folders, so the app needs no copy of the JS.
