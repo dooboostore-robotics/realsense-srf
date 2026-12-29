@@ -24,10 +24,10 @@ std::string fixed(double value, int digits) {
 RealSenseSensor::RealSenseSensor(srf_engine::Context& context, RealSenseBaseHardware& device,
                                  std::string color_topic, std::string depth_topic,
                                  std::string color_frame, std::string depth_frame,
-                                 std::string diagnostics_topic, double depth_period)
+                                 std::string diagnostics_topic, double depth_period, std::string node)
     : srf_engine::device::Sensor(context), device_(device), color_topic_(std::move(color_topic)),
       depth_topic_(std::move(depth_topic)), color_frame_(std::move(color_frame)),
-      depth_frame_(std::move(depth_frame)), diagnostics_topic_(std::move(diagnostics_topic)),
+      depth_frame_(std::move(depth_frame)), diagnostics_topic_(std::move(diagnostics_topic)), node_(std::move(node)),
       depth_period_(depth_period > 0.0 ? depth_period : 0.2) {}
 
 bool RealSenseSensor::is_connected() const { return device_.is_connected(); }
@@ -47,7 +47,8 @@ bool RealSenseSensor::read(double time, double period) {
   (void)period;
   const double stamp = now();
 
-  const bool color_on = !color_on_ || color_on_->value(), depth_on = !depth_on_ || depth_on_->value();
+  const bool active = context().topics().node_active(node_);
+  const bool color_on = active && (!color_on_ || color_on_->value()), depth_on = active && (!depth_on_ || depth_on_->value());
   if (auto frame = color_on ? device_.take_color() : std::nullopt) {
     srf_engine::msgs::Image message;
     message.header = srf_engine::msgs::Header{frame->stamp > 0.0 ? frame->stamp : stamp, color_frame_};  // capture time
@@ -58,7 +59,7 @@ bool RealSenseSensor::read(double time, double period) {
     message.data = std::move(frame->data);
     if (!color_topic_.empty()) {
       context().topics().publish<srf_engine::msgs::Image>(color_topic_, std::move(message),
-                                                     srf_engine::QOS_SENSOR_DATA);
+                                                     srf_engine::QOS_SENSOR_DATA, node_);
     }
     ++color_published_;
   }
@@ -76,7 +77,7 @@ bool RealSenseSensor::read(double time, double period) {
       message.data = std::move(frame->data);
       if (!depth_topic_.empty()) {
         context().topics().publish<srf_engine::msgs::Image>(depth_topic_, std::move(message),
-                                                       srf_engine::QOS_SENSOR_DATA);
+                                                       srf_engine::QOS_SENSOR_DATA, node_);
       }
       ++depth_published_;
       last_depth_ = time;  // based on the taken frame — polls without a frame don't push the threshold back

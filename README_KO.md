@@ -293,6 +293,8 @@ context.devices().start();
 | `lost` (빠짐) | 오류 | `disconnected - looking for it (12 s): …` 와 까닭 |
 | `stopped` (일부러 쉼) | 정상 | `stopped on purpose` |
 
+`RealSenseNode` 에는 상태가 있다 ([lifecycle](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/lifecycle_KO.md)): 첫 프레임이 오면 `active`, 카메라가 없거나 아무것도 안 보내는 동안 `inactive`, 다시 프레임이 오면 다시 `active` 다. `realsense/change_state` 에 `deactivate` 를 주면 카메라를 연 채 토픽을 모두 멈추고, `cleanup` 은 카메라를 닫는다. 사람이 끈 노드는 사람이 켤 때까지 꺼져 있다. 앱이 할 일은 없다.
+
 USB 2 포트나 케이블이면 메시지 끝에 `USB 2: depth may not arrive, use a USB 3 port and cable` 이 붙는다. 가짜 카메라로 시험했고, 진짜 카메라가 얼마나 빨리 돌아오는지는 아직 재지 않았다.
 
 ### CMake 옵션

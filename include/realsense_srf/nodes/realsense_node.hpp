@@ -12,8 +12,8 @@
 #include <vector>
 
 #include "realsense_srf/depth_processing.hpp"
+#include "srf_engine/lifecycle/lifecycle_node.hpp"
 #include "srf_engine/msgs.hpp"
-#include "srf_engine/node.hpp"
 #include "srf_tf/buffer.hpp"
 #include "srf_tf/tf_topics.hpp"
 
@@ -32,6 +32,9 @@ class RealSenseSensor;
 // <color_frame> ← <depth_frame> (the robot's URDF) and the lens fields of view below. set_mask_provider() tells it
 // where the color image shows the robot itself (a gripper too close for depth), so points hidden behind it are dropped.
 //
+// States (LifecycleNode, srf-engine docs/lifecycle.md): configure opens the camera and looks for it, active publishes, cleanup closes it.
+// It starts by itself. While the camera is away the node is inactive, and active again when it is back — unless a person deactivated it.
+//
 // Parameters (defaults; the topics except pointcloud_topic and the frames are read-only, the rest can be changed at runtime
 // through the parameter services):
 //   camera_name "camera" (like ROS realsense2_camera: the prefix of the topic and frame defaults below, so two cameras on one
@@ -46,7 +49,7 @@ class RealSenseSensor;
 //   mask_shadow 0 (fraction of the color width also hidden left of the robot mask — the stereo shadow, see make_point_cloud),
 //   color_hfov_deg 70.36, depth_hfov_deg 89.90, depth_vfov_deg 58.63 (pinhole with the principal point at the image
 //     center; defaults are a D435 at 640x360, the same as DepthProcessorNode)
-class RealSenseNode final : public srf_engine::Node {
+class RealSenseNode final : public srf_engine::LifecycleNode {
  public:
   RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseBaseHardware> camera, std::string name = "realsense",
                 std::map<std::string, srf_engine::ParamValue> parameters = {});
@@ -65,11 +68,17 @@ class RealSenseNode final : public srf_engine::Node {
   void set_mask_provider(MaskProvider provider);
 
  private:
+  CallbackReturn on_configure(const State& previous) override;
+  CallbackReturn on_activate(const State& previous) override;
+  CallbackReturn on_cleanup(const State& previous) override;
+  [[nodiscard]] bool streaming() const;       // frames come; a camera that is open but silent is not there yet
+  [[nodiscard]] std::string trouble() const;  // why there are no frames
   void point_cloud_loop();
 
   std::unique_ptr<RealSenseBaseHardware> owned_;
   RealSenseBaseHardware& camera_;
   std::unique_ptr<RealSenseSensor> sensor_;
+  srf_engine::Parameter<double> period_;
 
   std::string color_frame_, depth_frame_;
   srf_engine::Parameter<bool> pointcloud_on_, color_on_, depth_on_, allow_no_texture_points_;

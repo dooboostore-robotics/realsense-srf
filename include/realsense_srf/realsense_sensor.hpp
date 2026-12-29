@@ -22,7 +22,8 @@ class RealSenseSensor final : public srf_engine::device::Sensor {
                   std::string color_frame = "camera_color_optical_frame",
                   std::string depth_frame = "camera_depth_optical_frame",
                   std::string diagnostics_topic = "diagnostics",
-                  double depth_period = 0.2);
+                  double depth_period = 0.2,
+                  std::string node = "");  // the node it publishes for: nothing is taken or published while that node is not active
 
   [[nodiscard]] bool is_connected() const override;
   bool read(double time, double period) override;
@@ -48,6 +49,7 @@ class RealSenseSensor final : public srf_engine::device::Sensor {
   std::string color_frame_;
   std::string depth_frame_;
   std::string diagnostics_topic_;
+  std::string node_;
   double depth_period_;
   double last_depth_ = -1.0;
   double last_diagnostics_ = -1.0;

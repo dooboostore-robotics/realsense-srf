@@ -68,7 +68,7 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealS
 
 RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware& camera, std::string name,
                              std::map<std::string, srf_engine::ParamValue> parameters)
-    : Node(context, std::move(name), std::move(parameters)), camera_(camera) {
+    : LifecycleNode(context, std::move(name), std::move(parameters)), camera_(camera) {
   // 토픽 · 프레임은 켤 때 센서와 구독에 박혀 읽기 전용 (ROS 2 read_only). pointcloud_topic 은 발행 때마다 읽어 그대로 둔다
   const srf_engine::msgs::rcl_interfaces::ParameterDescriptor read_only{.read_only = true};
   // camera_name (ROS realsense2_camera): 카메라 여럿을 한 로봇에 달 때 토픽 · 프레임 기본값의 앞머리 — 하나하나 적으면 그것이 이긴다
@@ -79,9 +79,8 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware
   depth_frame_ = declare_parameter<std::string>("depth_frame", camera_name + "_depth_optical_frame", read_only);
   const std::string diagnostics_topic = declare_parameter<std::string>("diagnostics_topic", "diagnostics", read_only);
   // 바꾸면 센서를 그 주기로 다시 등록 (RealSenseSensor 는 start/stop 이 없어 카메라는 그대로 돈다)
-  const double period = declare_parameter<double>("period", 1.0 / 30.0, positive, [this](const double& value) {
-    if (!sensor_) return;
-    this->context().devices().remove(this->name());
+  period_ = declare_parameter<double>("period", 1.0 / 30.0, positive, [this](const double& value) {
+    if (!this->context().devices().remove(this->name())) return;  // not configured: on_configure takes the new value
     if (!this->context().devices().add(*sensor_, this->name(), value)) {
       logger().warn("RealSenseNode: could not re-register sensor '%s'", this->name().c_str());
     }
@@ -130,21 +129,52 @@ RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware
   }, srf_engine::QOS_SENSOR_DATA);
   worker_ = std::thread([this] { point_cloud_loop(); });
 
-  camera_.start();
   // 센서는 Context 로 바로 발행한다: 위 구독과 같은 이름이 되게 이름 바꾸기 (remappings) 를 여기서 푼다
   sensor_ = std::make_unique<RealSenseSensor>(context, camera_, resolve_name(color_topic), resolve_name(depth_topic), color_frame_, depth_frame_,
-                                              resolve_name(diagnostics_topic), depth_period.value());
+                                              resolve_name(diagnostics_topic), depth_period.value(), this->name());
   sensor_->set_switches(color_on_, depth_on_, pointcloud_on_);
   sensor_->set_depth_period(std::move(depth_period));
-  if (!context.devices().add(*sensor_, this->name(), period)) {
-    logger().warn("RealSenseNode: could not register sensor '%s' (name taken?)", this->name().c_str());
+  switch_topic(color_topic, {.parameter = "enable_color"});  // the sensor publishes under this node's name
+  switch_topic(depth_topic, {.parameter = "enable_depth"});
+  create_wall_timer(0.1, [this] {
+    const bool there = streaming();
+    follow_device(there, there ? "frames come" : trouble());
+  });
+  autostart();
+}
+
+RealSenseNode::CallbackReturn RealSenseNode::on_configure(const State&) {
+  camera_.start();
+  if (!context().devices().add(*sensor_, name(), period_.value())) {
+    logger().warn("RealSenseNode: could not register sensor '%s' (name taken?)", name().c_str());
   }
+  return CallbackReturn::SUCCESS;
+}
+
+RealSenseNode::CallbackReturn RealSenseNode::on_activate(const State&) {
+  if (streaming()) return CallbackReturn::SUCCESS;
+  set_reason(trouble());
+  return CallbackReturn::FAILURE;  // the timer activates it when the camera comes
+}
+
+RealSenseNode::CallbackReturn RealSenseNode::on_cleanup(const State&) {
+  context().devices().remove(name());
+  camera_.stop();
+  return CallbackReturn::SUCCESS;
+}
+
+bool RealSenseNode::streaming() const {
+  const RealSenseState state = camera_.stats().state;
+  return state == RealSenseState::Unknown ? camera_.is_connected() : state == RealSenseState::Streaming;
+}
+
+std::string RealSenseNode::trouble() const {
+  const std::string why = camera_.stats().trouble;
+  return why.empty() ? "waiting for the first frame" : why;
 }
 
 RealSenseNode::~RealSenseNode() {
-  shutdown();  // 구독 · 타이머 콜백이 아래에서 지우는 멤버를 더 만지지 못하게 (Node::~Node 는 멤버가 사라진 뒤에야 끊는다)
-  context().devices().remove(name());
-  camera_.stop();
+  shutdown();  // 구독 · 타이머 콜백이 아래에서 지우는 멤버를 더 만지지 못하게 (Node::~Node 는 멤버가 사라진 뒤에야 끊는다). 카메라는 on_cleanup 이 닫는다
   {
     std::lock_guard<std::mutex> lock(mutex_);
     closing_ = true;

@@ -82,7 +82,7 @@ sequenceDiagram
 
 ## 상태
 
-`diagnostics` 가 알리는 `RealSenseState`:
+노드는 `LifecycleNode` 다: 첫 프레임이 오면 `active`, 안 오면 (뽑혔거나 더 보내지 않는다. 다시 연 것만으로는 아니다) `inactive`, 사람이 끄면 켤 때까지 `inactive`. 카메라에는 따로 상태가 있다. `diagnostics` 가 알리는 `RealSenseState`:
 
 ```mermaid
 stateDiagram-v2

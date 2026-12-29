@@ -82,7 +82,7 @@ sequenceDiagram
 
 ## States
 
-`RealSenseState`, as `diagnostics` reports it:
+The node itself is a `LifecycleNode`: `active` from the first frame on, `inactive` while none come (unplugged, or it stopped sending: opening it again is not enough), and `inactive` for as long as a person switched it off. The camera has its own states, `RealSenseState`, as `diagnostics` reports it:
 
 ```mermaid
 stateDiagram-v2

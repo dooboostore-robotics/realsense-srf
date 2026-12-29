@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- `RealSenseNode` is a `LifecycleNode` (srf-engine): active with the first frame, inactive while the camera is away or sends nothing, and it can be switched off with `realsense/change_state`. It starts by itself as before. The color and depth topics now name the node as their publisher.
 - The sensor is a `srf_engine::device::Sensor` and registers with `context.devices()` (was `context.sensors()`).
 - **Breaking**: one pattern for the names of all drivers: `RealSenseCamera` → `RealSenseBaseHardware`, `RealSenseDevice` → `RealSenseHardware`, `SimulatedRealSense` → `SimulatedRealSenseHardware`, and their files likewise (`..._hardware`, `..._sensor`); the folder `sim/` is `simulator/` (`realsense_srf/simulator/`, target `realsense_srf::simulator`, namespace `simulator`); target `realsense_srf::device` is `realsense_srf::hardware`, CMake option `REALSENSE_SRF_BUILD_HARDWARE`.
 - The depth picture of the web tab is drawn by `drawDepth` of srf-viz, and needs a srf-viz that has it. It looks as before.

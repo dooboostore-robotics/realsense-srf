@@ -293,6 +293,8 @@ With `pointcloud` on, `RealSenseNode` reads its own color and depth topics and p
 | `lost` | error | `disconnected - looking for it (12 s): …` with the reason |
 | `stopped` | ok | `stopped on purpose` |
 
+`RealSenseNode` has states ([lifecycle](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/lifecycle.md)): `active` with the first frame, `inactive` while the camera is away or sends nothing, and `active` again with the next first frame. `realsense/change_state` with `deactivate` stops all its topics with the camera still open, `cleanup` closes the camera; a node a person deactivated stays off until a person activates it. No app needs to do anything.
+
 On a USB 2 port or cable the message ends in `USB 2: depth may not arrive, use a USB 3 port and cable`. Tested against a fake camera; how fast a real one comes back is not measured yet.
 
 ### CMake options
