@@ -1,4 +1,4 @@
-#include "realsense_srf/realsense_device.hpp"
+#include "realsense_srf/realsense_hardware.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -61,7 +61,7 @@ class Claim {
 
 }  // namespace
 
-struct RealSenseDevice::Impl {
+struct RealSenseHardware::Impl {
   explicit Impl(Options value) : options(std::move(value)) {}
 
   // One start() … stop()
@@ -92,16 +92,16 @@ struct RealSenseDevice::Impl {
   void keep(RealSenseFrames frames);
 };
 
-RealSenseDevice::RealSenseDevice() : RealSenseDevice(Options{}) {}
+RealSenseHardware::RealSenseHardware() : RealSenseHardware(Options{}) {}
 
-RealSenseDevice::RealSenseDevice(Options options) : impl_(std::make_shared<Impl>(std::move(options))) {
+RealSenseHardware::RealSenseHardware(Options options) : impl_(std::make_shared<Impl>(std::move(options))) {
   const std::string& encoding = impl_->options.color_encoding;
-  if (encoding != "jpeg" && encoding != "rgb8") throw std::invalid_argument("RealSenseDevice: color_encoding must be jpeg or rgb8, not " + encoding);
+  if (encoding != "jpeg" && encoding != "rgb8") throw std::invalid_argument("RealSenseHardware: color_encoding must be jpeg or rgb8, not " + encoding);
 }
 
-RealSenseDevice::~RealSenseDevice() { stop(); }
+RealSenseHardware::~RealSenseHardware() { stop(); }
 
-void RealSenseDevice::start() {
+void RealSenseHardware::start() {
   std::unique_lock<std::mutex> lock(impl_->mutex);
   if (impl_->session) return;
   const auto session = std::make_shared<Impl::Session>();
@@ -112,7 +112,7 @@ void RealSenseDevice::start() {
   impl_->changed.wait_for(lock, realsense_times.open, [&] { return session->tried || session->stop; });
 }
 
-void RealSenseDevice::stop() {
+void RealSenseHardware::stop() {
   std::unique_lock<std::mutex> lock(impl_->mutex);
   const auto session = std::exchange(impl_->session, nullptr);
   if (!session) return;
@@ -129,7 +129,7 @@ void RealSenseDevice::stop() {
   }
 }
 
-void RealSenseDevice::Impl::work(Session& me) {
+void RealSenseHardware::Impl::work(Session& me) {
   Claim claim;  // held until the camera is closed
   std::unique_ptr<RealSenseLink> link;
   std::unique_lock<std::mutex> lock(mutex);
@@ -173,7 +173,7 @@ void RealSenseDevice::Impl::work(Session& me) {
 }
 
 // Finds the camera, opens it and reads it until stop(). Returns why there is no camera to open; throws when it fails or stops sending
-std::string RealSenseDevice::Impl::stream(Session& me, RealSenseLink& link, Claim& claim) {
+std::string RealSenseHardware::Impl::stream(Session& me, RealSenseLink& link, Claim& claim) {
   RealSenseInfo chosen;
   if (std::string why = choose(link.list(), claim, chosen); !why.empty()) return why;
   RealSenseLens opened = link.open(chosen.serial);
@@ -210,7 +210,7 @@ std::string RealSenseDevice::Impl::stream(Session& me, RealSenseLink& link, Clai
 }
 
 // (its own lock) Claims the camera to open; returns why there is none
-std::string RealSenseDevice::Impl::choose(const std::vector<RealSenseInfo>& cameras, Claim& claim, RealSenseInfo& chosen) {
+std::string RealSenseHardware::Impl::choose(const std::vector<RealSenseInfo>& cameras, Claim& claim, RealSenseInfo& chosen) {
   std::string wanted = options.serial;
   bool only = !wanted.empty();
   if (!only) {
@@ -224,7 +224,7 @@ std::string RealSenseDevice::Impl::choose(const std::vector<RealSenseInfo>& came
       chosen = *same;
       return {};
     }
-    if (only) return "this camera is in use by another RealSenseDevice";
+    if (only) return "this camera is in use by another RealSenseHardware";
   }
   for (const RealSenseInfo& camera : cameras) {
     if (only || !claim.take(camera.serial)) continue;
@@ -235,7 +235,7 @@ std::string RealSenseDevice::Impl::choose(const std::vector<RealSenseInfo>& came
 }
 
 // (mutex)
-void RealSenseDevice::Impl::keep(RealSenseFrames set) {
+void RealSenseHardware::Impl::keep(RealSenseFrames set) {
   // Always the newest frame, taken or not: keeping an untaken one handed out an old scene first
   // when a stream was switched back on (enable_color/enable_depth) or the node came later than start().
   const auto store = [](std::optional<RealSenseImage>& from, RealSenseImage& to, double& stamp, std::uint64_t& count, Clock::time_point& time) {
@@ -257,38 +257,38 @@ void RealSenseDevice::Impl::keep(RealSenseFrames set) {
   trouble.clear();
 }
 
-void RealSenseDevice::connect() { start(); }
+void RealSenseHardware::connect() { start(); }
 
-void RealSenseDevice::disconnect() { stop(); }  // also while it looks for the camera
+void RealSenseHardware::disconnect() { stop(); }  // also while it looks for the camera
 
-bool RealSenseDevice::is_connected() const {
+bool RealSenseHardware::is_connected() const {
   std::lock_guard<std::mutex> lock(impl_->mutex);
   return impl_->running;
 }
 
-std::optional<RealSenseImage> RealSenseDevice::take_color() {
+std::optional<RealSenseImage> RealSenseHardware::take_color() {
   std::lock_guard<std::mutex> lock(impl_->mutex);
   if (impl_->color_image.data.empty()) return std::nullopt;
   return std::exchange(impl_->color_image, RealSenseImage{});
 }
 
-std::optional<RealSenseImage> RealSenseDevice::take_depth() {
+std::optional<RealSenseImage> RealSenseHardware::take_depth() {
   std::lock_guard<std::mutex> lock(impl_->mutex);
   if (impl_->depth_image.data.empty()) return std::nullopt;
   return std::exchange(impl_->depth_image, RealSenseImage{});
 }
 
-RealSenseDevice::FieldsOfView RealSenseDevice::fields_of_view() const {
+RealSenseHardware::FieldsOfView RealSenseHardware::fields_of_view() const {
   std::lock_guard<std::mutex> lock(impl_->mutex);
   return impl_->lens.fov;
 }
 
-std::optional<CameraCalibration> RealSenseDevice::calibration() const {
+std::optional<CameraCalibration> RealSenseHardware::calibration() const {
   std::lock_guard<std::mutex> lock(impl_->mutex);
   return impl_->lens.calibration;
 }
 
-RealSenseStats RealSenseDevice::stats() const {
+RealSenseStats RealSenseHardware::stats() const {
   std::lock_guard<std::mutex> lock(impl_->mutex);
   const Impl& s = *impl_;
   RealSenseStats result;

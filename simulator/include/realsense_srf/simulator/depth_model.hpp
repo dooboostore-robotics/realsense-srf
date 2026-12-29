@@ -10,7 +10,7 @@
 
 #include "srf_simulator/render/scene_renderer.hpp"
 
-namespace realsense_srf::sim {
+namespace realsense_srf::simulator {
 
 struct Intrinsics {  // pixels, written for 640x360 and scaled to the camera size
   double fx, fy, cx, cy;
@@ -66,4 +66,4 @@ std::vector<std::uint16_t> render_depth(const DepthModel& model, const srf_simul
                                         const srf_simulator::render::Lighting& lighting, srf_simulator::render::RenderOptions options,
                                         std::mt19937* rng, HeldNoise* held = nullptr);
 
-}  // namespace realsense_srf::sim
+}  // namespace realsense_srf::simulator

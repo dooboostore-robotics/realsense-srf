@@ -3,7 +3,7 @@ import { elementDefine, eventChangeDelegateLight, onConnectedAfter, onConnectedB
 import { say, t } from 'srf-viz/i18n';
 import type { RealSenseCameraSet } from './RealSenseCameraSet.ts';
 
-export interface RealSenseCamera extends HTMLElement {
+export interface RealSenseBaseHardware extends HTMLElement {
   /** set before the element is on the page */
   heading: string;
   /** draw every other depth pixel: the box was clicked */
@@ -19,9 +19,9 @@ export default (w: Window) => {
   if (w.customElements.get(tagName)) return tagName;
 
   @elementDefine(tagName, { window: w })
-  class RealSenseCameraImpl extends w.HTMLElement implements RealSenseCamera {
+  class RealSenseCameraImpl extends w.HTMLElement implements RealSenseBaseHardware {
     heading = '';
-    particles!: RealSenseCamera['particles'];
+    particles!: RealSenseBaseHardware['particles'];
     private every = true;  // the box
     private sets: RealSenseCameraSet[] = [];
     private nothing: SrfViz.Said = '';

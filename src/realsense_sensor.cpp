@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "realsense_srf/realsense_camera.hpp"
+#include "realsense_srf/realsense_base_hardware.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
 
@@ -21,7 +21,7 @@ std::string fixed(double value, int digits) {
 
 }  // namespace
 
-RealSenseSensor::RealSenseSensor(srf_engine::Context& context, RealSenseCamera& device,
+RealSenseSensor::RealSenseSensor(srf_engine::Context& context, RealSenseBaseHardware& device,
                                  std::string color_topic, std::string depth_topic,
                                  std::string color_frame, std::string depth_frame,
                                  std::string diagnostics_topic, double depth_period)

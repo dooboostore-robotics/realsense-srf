@@ -120,7 +120,7 @@ LensDistortion distortion_of(const rs2_intrinsics& k) {
   return distortion;
 }
 
-RealSenseLens lens_of(const rs2::pipeline_profile& profile, const RealSenseDevice::Options& options) {
+RealSenseLens lens_of(const rs2::pipeline_profile& profile, const RealSenseHardware::Options& options) {
   const auto degrees = [](int pixels, float focal) { return 2.0 * std::atan(pixels / 2.0 / focal) * 180.0 / std::numbers::pi; };
   const auto intrinsics = [&profile](rs2_stream stream) { return profile.get_stream(stream).as<rs2::video_stream_profile>().get_intrinsics(); };
   RealSenseLens lens;
@@ -148,7 +148,7 @@ RealSenseLens lens_of(const rs2::pipeline_profile& profile, const RealSenseDevic
 
 class Librealsense final : public RealSenseLink {
  public:
-  explicit Librealsense(RealSenseDevice::Options options) : options_(std::move(options)) {
+  explicit Librealsense(RealSenseHardware::Options options) : options_(std::move(options)) {
     context_.set_devices_changed_callback([changed = changed_](rs2::event_information&) { *changed = true; });
   }
   ~Librealsense() override {
@@ -213,7 +213,7 @@ class Librealsense final : public RealSenseLink {
   }
 
  private:
-  const RealSenseDevice::Options options_;
+  const RealSenseHardware::Options options_;
   std::shared_ptr<std::atomic<bool>> changed_ = std::make_shared<std::atomic<bool>>(true);  // librealsense's thread sets it
   std::uint32_t count_ = 0;
   std::vector<RealSenseInfo> seen_;
@@ -223,6 +223,6 @@ class Librealsense final : public RealSenseLink {
 
 }  // namespace
 
-std::unique_ptr<RealSenseLink> make_realsense_link(const RealSenseDevice::Options& options) { return std::make_unique<Librealsense>(options); }
+std::unique_ptr<RealSenseLink> make_realsense_link(const RealSenseHardware::Options& options) { return std::make_unique<Librealsense>(options); }
 
 }  // namespace realsense_srf

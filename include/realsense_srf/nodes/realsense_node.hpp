@@ -19,11 +19,11 @@
 
 namespace realsense_srf {
 
-class RealSenseCamera;
+class RealSenseBaseHardware;
 class RealSenseSensor;
 
 // The one thing to create: starts the camera, publishes its images and registers itself with context.sensors().
-// Hand it the real RealSenseDevice (owned) or any RealSenseCamera, e.g. a simulator stand-in (borrowed).
+// Hand it the real RealSenseHardware (owned) or any RealSenseBaseHardware, e.g. a simulator stand-in (borrowed).
 //
 // Colored point cloud (like ROS realsense2_camera pointcloud.enable): with pointcloud true, every depth frame also becomes
 // a PointCloud2 on <pointcloud_topic> in <depth_frame> — x y z rgb, points outside the color image dropped
@@ -48,15 +48,15 @@ class RealSenseSensor;
 //     center; defaults are a D435 at 640x360, the same as DepthProcessorNode)
 class RealSenseNode final : public srf_engine::Node {
  public:
-  RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseCamera> camera, std::string name = "realsense",
+  RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseBaseHardware> camera, std::string name = "realsense",
                 std::map<std::string, srf_engine::ParamValue> parameters = {});
-  RealSenseNode(srf_engine::Context& context, RealSenseCamera& camera, std::string name = "realsense",
+  RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware& camera, std::string name = "realsense",
                 std::map<std::string, srf_engine::ParamValue> parameters = {});
   ~RealSenseNode() override;
   RealSenseNode(const RealSenseNode&) = delete;
   RealSenseNode& operator=(const RealSenseNode&) = delete;
 
-  [[nodiscard]] RealSenseCamera& camera() { return camera_; }
+  [[nodiscard]] RealSenseBaseHardware& camera() { return camera_; }
 
   // Pixels the color camera sees of the robot itself at time `stamp`, in color-image coordinates (0..1000) — the same
   // shape as DepthProcessorNode::MaskProvider, which takes depth-image coordinates. Called on the point cloud thread
@@ -67,8 +67,8 @@ class RealSenseNode final : public srf_engine::Node {
  private:
   void point_cloud_loop();
 
-  std::unique_ptr<RealSenseCamera> owned_;
-  RealSenseCamera& camera_;
+  std::unique_ptr<RealSenseBaseHardware> owned_;
+  RealSenseBaseHardware& camera_;
   std::unique_ptr<RealSenseSensor> sensor_;
 
   std::string color_frame_, depth_frame_;

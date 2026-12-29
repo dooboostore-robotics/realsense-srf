@@ -1,4 +1,4 @@
-// RealSenseDevice against a fake USB port instead of librealsense: unplugged, plugged in late, another camera, a start that fails, frames that stop
+// RealSenseHardware against a fake USB port instead of librealsense: unplugged, plugged in late, another camera, a start that fails, frames that stop
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -16,7 +16,7 @@
 namespace {
 
 using namespace std::chrono_literals;
-using realsense_srf::RealSenseDevice;
+using realsense_srf::RealSenseHardware;
 using realsense_srf::RealSenseState;
 
 double wall() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
@@ -120,11 +120,11 @@ bool wait_for(const Ready& ready, std::chrono::milliseconds limit = 5000ms) {
   }
   return false;
 }
-bool streaming(const RealSenseDevice& device) { return device.stats().state == RealSenseState::Streaming; }
-bool lost(const RealSenseDevice& device) { return device.stats().state == RealSenseState::Lost; }
+bool streaming(const RealSenseHardware& device) { return device.stats().state == RealSenseState::Streaming; }
+bool lost(const RealSenseHardware& device) { return device.stats().state == RealSenseState::Lost; }
 
-RealSenseDevice::Options serial(const std::string& number) {
-  RealSenseDevice::Options options;
+RealSenseHardware::Options serial(const std::string& number) {
+  RealSenseHardware::Options options;
   options.serial = number;
   return options;
 }
@@ -138,13 +138,13 @@ double seconds(const Call& call) {
 
 }  // namespace
 
-std::unique_ptr<realsense_srf::RealSenseLink> realsense_srf::make_realsense_link(const RealSenseDevice::Options&) { return std::make_unique<FakeLink>(); }
+std::unique_ptr<realsense_srf::RealSenseLink> realsense_srf::make_realsense_link(const RealSenseHardware::Options&) { return std::make_unique<FakeLink>(); }
 
 SRF_TEST(realsense_device_start_returns_with_the_calibration) {
   Port port;
   port.plug("a");
   port.opening = 100ms;
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(device.is_connected());
   CHECK(device.calibration().has_value());
@@ -152,7 +152,7 @@ SRF_TEST(realsense_device_start_returns_with_the_calibration) {
 
 SRF_TEST(realsense_device_finds_a_camera_that_is_plugged_in_late) {
   Port port;
-  RealSenseDevice device;
+  RealSenseHardware device;
   CHECK(seconds([&] { device.start(); }) < 1.0);
   CHECK(device.stats().state == RealSenseState::Starting && !device.is_connected());
   CHECK(device.stats().trouble.find("no camera on USB") != std::string::npos);
@@ -166,7 +166,7 @@ SRF_TEST(realsense_device_tries_again_when_the_start_fails) {
   Port port;
   port.plug("a");
   port.refuse = true;
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK_EQ(std::string("cannot start"), device.stats().trouble);
   port.set([](Usb& u) { u.refuse = false; });
@@ -177,7 +177,7 @@ SRF_TEST(realsense_device_tries_again_when_the_start_fails) {
 SRF_TEST(realsense_device_comes_back_after_an_unplug) {
   Port port;
   port.plug("a");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   double last = 0.0;
   CHECK(wait_for([&] {
@@ -214,7 +214,7 @@ SRF_TEST(realsense_device_comes_back_after_an_unplug) {
 SRF_TEST(realsense_device_goes_on_when_the_computers_clock_was_set_back) {
   Port port;
   port.plug("a");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(wait_for([&] { return device.take_depth().has_value(); }));
   port.set([](Usb& u) { u.clock = -3600.0; });
@@ -227,7 +227,7 @@ SRF_TEST(realsense_device_goes_on_when_the_computers_clock_was_set_back) {
 SRF_TEST(realsense_device_opens_a_camera_again_that_stopped_sending) {
   Port port;
   port.plug("a", "2.1");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(wait_for([&] { return streaming(device); }));
   port.set([](Usb& u) { u.frozen = true; });
@@ -242,7 +242,7 @@ SRF_TEST(realsense_device_opens_a_camera_again_that_stopped_sending) {
 SRF_TEST(realsense_device_with_a_serial_takes_no_other_camera) {
   Port port;
   port.plug("b");
-  RealSenseDevice device(serial("a"));
+  RealSenseHardware device(serial("a"));
   device.start();
   std::this_thread::sleep_for(1300ms);  // longer than `other`
   CHECK_EQ(0, port.opens());
@@ -254,7 +254,7 @@ SRF_TEST(realsense_device_with_a_serial_takes_no_other_camera) {
 SRF_TEST(realsense_device_without_a_serial_waits_for_its_camera_then_takes_another) {
   Port port;
   port.plug("b");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(wait_for([&] { return streaming(device); }));
   port.plug("a");  // comes first in the list
@@ -273,7 +273,7 @@ SRF_TEST(realsense_device_leaves_the_other_camera_alone) {
   Port port;
   port.plug("a");
   port.plug("b");
-  RealSenseDevice first, second;  // no serials: they must not fight for one camera
+  RealSenseHardware first, second;  // no serials: they must not fight for one camera
   first.start();
   second.start();
   CHECK(wait_for([&] { return streaming(first) && streaming(second); }));
@@ -296,7 +296,7 @@ SRF_TEST(realsense_device_leaves_the_other_camera_alone) {
 SRF_TEST(realsense_device_stays_stopped) {
   Port port;
   port.plug("a");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(wait_for([&] { return streaming(device); }));
   device.stop();
@@ -317,7 +317,7 @@ SRF_TEST(realsense_device_stays_stopped) {
 
 SRF_TEST(realsense_device_stops_within_two_seconds_while_it_opens) {
   Port port;
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   port.set([](Usb& u) { u.opening = 3000ms; });
   port.plug("a");
@@ -330,7 +330,7 @@ SRF_TEST(realsense_device_stops_within_two_seconds_while_it_opens) {
   CHECK_EQ(0, port.busy);  // never two workers at one camera, also while the old one closes it
   port.set([](Usb& u) { u.closing = 0ms; });
   {
-    RealSenseDevice other;  // the destructor while it waits for the next try
+    RealSenseHardware other;  // the destructor while it waits for the next try
     other.start();
     CHECK(seconds([&] { other.stop(); }) < 0.5);
   }
@@ -339,7 +339,7 @@ SRF_TEST(realsense_device_stops_within_two_seconds_while_it_opens) {
 SRF_TEST(realsense_device_that_finishes_opening_after_stop_stays_stopped) {
   Port port;
   realsense_srf::realsense_times.leave = 50ms;
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   port.set([](Usb& u) { u.opening = 500ms; });
   port.plug("a");
@@ -354,7 +354,7 @@ SRF_TEST(realsense_device_that_finishes_opening_after_stop_stays_stopped) {
 SRF_TEST(realsense_device_tells_the_loss_before_a_slow_close) {
   Port port;
   port.plug("a");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(wait_for([&] { return streaming(device); }));
   port.set([](Usb& u) { u.closing = 3000ms; });
@@ -371,7 +371,7 @@ SRF_TEST(realsense_device_tells_the_loss_before_a_slow_close) {
 SRF_TEST(realsense_device_survives_an_app_that_restarts_it) {  // as tests/rgbd-slam/real does: stop() and start() while there are no frames
   Port port;
   port.plug("a");
-  RealSenseDevice device;
+  RealSenseHardware device;
   device.start();
   CHECK(wait_for([&] { return streaming(device); }));
   port.unplug("a");
@@ -395,7 +395,7 @@ SRF_TEST(realsense_sensor_says_what_the_camera_is_doing) {
   srf_engine::Context context(options);
   srf_engine::msgs::DiagnosticStatus status;
   auto sub = context.topics().subscribe<srf_engine::msgs::DiagnosticArray>("diagnostics", [&](const srf_engine::msgs::DiagnosticArray& m) { status = m.status.at(0); });
-  RealSenseDevice device;
+  RealSenseHardware device;
   realsense_srf::RealSenseSensor sensor(context, device);
   double time = 0.0;
   const auto says = [&](int level, const std::string& text) {

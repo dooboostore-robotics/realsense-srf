@@ -10,14 +10,14 @@
 
 namespace realsense_srf {
 
-class RealSenseCamera;
+class RealSenseBaseHardware;
 
 // Sensor logic layer for RealSense.
 // Takes the latest color/depth frames from the physical device, publishes them as Image topics,
 // and reports the camera status to diagnostics every second.
 class RealSenseSensor final : public srf_engine::sensor::Sensor {
  public:
-  RealSenseSensor(srf_engine::Context& context, RealSenseCamera& device,
+  RealSenseSensor(srf_engine::Context& context, RealSenseBaseHardware& device,
                   std::string color_topic = "camera/color/image_raw",
                   std::string depth_topic = "camera/depth/image_rect_raw",
                   std::string color_frame = "camera_color_optical_frame",
@@ -41,7 +41,7 @@ class RealSenseSensor final : public srf_engine::sensor::Sensor {
   void publish_diagnostics(double time);
   void update_rates(double time);
 
-  RealSenseCamera& device_;
+  RealSenseBaseHardware& device_;
   std::optional<srf_engine::Parameter<bool>> color_on_, depth_on_, pointcloud_on_;
   std::optional<srf_engine::Parameter<double>> depth_period_param_;
   std::string color_topic_;

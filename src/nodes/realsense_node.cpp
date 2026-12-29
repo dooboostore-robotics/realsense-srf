@@ -9,7 +9,7 @@
 #include "realsense_srf/depth_processing.hpp"
 #include "realsense_srf/frame_encode.hpp"
 #include "realsense_srf/point_cloud.hpp"
-#include "realsense_srf/realsense_camera.hpp"
+#include "realsense_srf/realsense_base_hardware.hpp"
 #include "realsense_srf/realsense_sensor.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/sensor/sensor_manager.hpp"
@@ -60,13 +60,13 @@ srf_engine::msgs::CameraInfo camera_info(const srf_engine::msgs::Image& image, c
 
 }  // namespace
 
-RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseCamera> camera, std::string name,
+RealSenseNode::RealSenseNode(srf_engine::Context& context, std::unique_ptr<RealSenseBaseHardware> camera, std::string name,
                              std::map<std::string, srf_engine::ParamValue> parameters)
     : RealSenseNode(context, *camera, std::move(name), std::move(parameters)) {
   owned_ = std::move(camera);
 }
 
-RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseCamera& camera, std::string name,
+RealSenseNode::RealSenseNode(srf_engine::Context& context, RealSenseBaseHardware& camera, std::string name,
                              std::map<std::string, srf_engine::ParamValue> parameters)
     : Node(context, std::move(name), std::move(parameters)), camera_(camera) {
   // 토픽 · 프레임은 켤 때 센서와 구독에 박혀 읽기 전용 (ROS 2 read_only). pointcloud_topic 은 발행 때마다 읽어 그대로 둔다

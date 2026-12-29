@@ -37,20 +37,20 @@ ROS 2 스타일의 C++ 로보틱스 프레임워크 [srf](https://github.com/doo
 | 계층 | 클래스 / 헤더 | 하는 일 |
 |---|---|---|
 | **노드** | `realsense_srf::RealSenseNode` | **직접 만드는 건 이것 하나뿐이다.** 카메라를 시작하고, 아래의 센서를 만들어 `context.sensors()` 에 등록하며, 소멸될 때 등록을 해제한다. srf 파라미터로 설정한다. |
-| 장치 | `realsense_srf::RealSenseDevice` | librealsense2 로 color + depth 를 스트리밍한다. 작업 스레드가 color 를 decimation 하고 JPEG 로 인코딩하며, depth 는 16UC1 mm 원본 그대로 두고, 각각 최신 프레임 하나만 들고 있다. |
-| 장치 인터페이스 | `realsense_srf::RealSenseCamera` | 센서 노드가 대화하는 상대다. 이걸 구현하면 시뮬레이터 대역을 끼울 수 있다. |
+| 장치 | `realsense_srf::RealSenseHardware` | librealsense2 로 color + depth 를 스트리밍한다. 작업 스레드가 color 를 decimation 하고 JPEG 로 인코딩하며, depth 는 16UC1 mm 원본 그대로 두고, 각각 최신 프레임 하나만 들고 있다. |
+| 장치 인터페이스 | `realsense_srf::RealSenseBaseHardware` | 센서 노드가 대화하는 상대다. 이걸 구현하면 시뮬레이터 대역을 끼울 수 있다. |
 | 센서 노드 | `realsense_srf::RealSenseSensor` | color 와 depth `srf_engine::msgs::Image` 토픽, 그리고 1초마다 `DiagnosticArray` 를 내는 `srf_engine::sensor::Sensor`. |
 | 프레임 헬퍼 | `frame_encode.hpp` | JPEG 인코딩 (libjpeg), RGB 는 최근접 이웃 decimation, Z16 은 가운뎃값 decimation (빈 화소는 빼고, 앞뒤 두 면을 섞지 않는다). |
 | Depth 헬퍼 | `align_depth.hpp` | 헤더 전용: depth 를 color 카메라로 재투영 (`align_depth_to_color`) 하고 D435 스테레오 그림자를 모델링 (`stereo_shadow`) 한다. 단위 테스트가 있다. |
 | Depth 처리 | `realsense_srf::DepthProcessorNode`, `depth_processing.hpp` | 선택적인 두 번째 노드: 로봇 자기 픽셀을 마스킹하고, 거리를 제한하고, 바닥을 맞춰 카메라 자세를 보정하고, 로봇 몸체를 지우고, 작은 빈틈을 메우고, depth 를 color 에 정렬한다 — 각 단계는 실행 중에 켜고 끌 수 있는 파라미터다. [Depth 처리](#depth-처리) 참고. |
 
-인터페이스, 노드, 헬퍼는 librealsense2 없이도 빌드되므로 시뮬레이터가 재사용할 수 있다. SDK 가 필요한 건 `RealSenseDevice` 뿐이다.
+인터페이스, 노드, 헬퍼는 librealsense2 없이도 빌드되므로 시뮬레이터가 재사용할 수 있다. SDK 가 필요한 건 `RealSenseHardware` 뿐이다.
 
 ## 흐름
 
 ```mermaid
 flowchart LR
-    C["D400 카메라<br/>USB"] --> D["RealSenseDevice<br/>최신 프레임"]
+    C["D400 카메라<br/>USB"] --> D["RealSenseHardware<br/>최신 프레임"]
     S["시뮬레이터"] -.-> N
     D --> N["RealSenseNode"]
     N -->|color · depth| P["DepthProcessorNode<br/>선택"]
@@ -112,7 +112,7 @@ depth.set_mask_provider([&](const srf_tf::Buffer& tf, double stamp) { return my_
 
 ### 1. 준비물
 
-CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd · libsodium (srf-engine 용), libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) 는 선택이다: 실제 카메라 device (`realsense_srf::device`) 만 이것이 필요하고, 없어도 노드, depth 처리, 테스트를 포함한 나머지는 모두 빌드된다.
+CMake 3.25 이상, C++20 컴파일러, git, zlib · zstd · libsodium (srf-engine 용), libjpeg. [librealsense2](https://github.com/IntelRealSense/librealsense) 는 선택이다: 실제 카메라 device (`realsense_srf::hardware`) 만 이것이 필요하고, 없어도 노드, depth 처리, 테스트를 포함한 나머지는 모두 빌드된다.
 
 **macOS** — Xcode Command Line Tools (컴파일러, git, zlib) 와 [Homebrew](https://brew.sh):
 
@@ -159,7 +159,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-`100% tests passed, 0 tests failed out of 1` 이 나와야 한다 (`realsense_srf_tests`: depth→color 정렬, 스테레오 그림자, decimation, 바닥 맞추기, 빈틈 메우기, point cloud, 두 노드, 가짜 카메라로 돌리는 `RealSenseDevice`).
+`100% tests passed, 0 tests failed out of 1` 이 나와야 한다 (`realsense_srf_tests`: depth→color 정렬, 스테레오 그림자, decimation, 바닥 맞추기, 빈틈 메우기, point cloud, 두 노드, 가짜 카메라로 돌리는 `RealSenseHardware`).
 
 ### 6. 실행해 보기
 
@@ -167,7 +167,7 @@ ctest --test-dir build --output-on-failure
 SRF_TEST_FILTER=depth_processor ./build/realsense_srf_tests
 ```
 
-`DepthProcessorNode` 를 합성 depth·color 프레임과 TF 트리로 로봇에서와 같은 방식으로 돌리고, 처리된 depth 이미지와 자세 보고를 확인한다. `[ OK ] depth_processor_node_publishes_processed_depth` 와 `all tests passed (2 ran)` 이 나와야 한다. librealsense2 를 설치하고 D435 를 꽂았다면, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 `RealSenseDevice` 로 `RealSenseNode` 를 만든다.
+`DepthProcessorNode` 를 합성 depth·color 프레임과 TF 트리로 로봇에서와 같은 방식으로 돌리고, 처리된 depth 이미지와 자세 보고를 확인한다. `[ OK ] depth_processor_node_publishes_processed_depth` 와 `all tests passed (2 ran)` 이 나와야 한다. librealsense2 를 설치하고 D435 를 꽂았다면, [srf 프로젝트에서 사용하기](#srf-프로젝트에서-사용하기)에 나온 대로 `RealSenseHardware` 로 `RealSenseNode` 를 만든다.
 
 ### 7. 내 프로젝트에서 사용하기
 
@@ -184,8 +184,8 @@ FetchContent_MakeAvailable(realsense_srf)
 
 add_executable(my_robot main.cpp)
 target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
-if(TARGET realsense_srf::device)              # librealsense2 를 찾았을 때
-  target_link_libraries(my_robot PRIVATE realsense_srf::device)
+if(TARGET realsense_srf::hardware)              # librealsense2 를 찾았을 때
+  target_link_libraries(my_robot PRIVATE realsense_srf::hardware)
   target_compile_definitions(my_robot PRIVATE MY_ROBOT_HAS_REALSENSE=1)
 endif()
 ```
@@ -213,7 +213,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 - **첫 configure 가 `srf_engine` 에서 멈추거나 실패함** — GitHub 에서 srf-engine 을 clone 하는 중이다. 네트워크/프록시를 확인하거나, 이 저장소 옆에 직접 clone 한 뒤 (`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`) 다시 configure 한다.
 - **`Could NOT find JPEG`** — `jpeg-turbo` (macOS) / `libjpeg-dev` (Ubuntu) 를 설치한다. Homebrew 가 아닌 CMake 를 쓴다면 `-DCMAKE_PREFIX_PATH="$(brew --prefix jpeg-turbo)"` 도 넘긴다.
 - **`librealsense2 not found — device disabled`** — SDK 가 없으면 정상이다. CMake 와 pkg-config 가 찾지 않는 곳에 설치돼 있다면 `-DREALSENSE_SRF_LIBREALSENSE_ROOT=/path/to/prefix` 를 넘긴다.
-- **카메라가 시작되지 않음 (까닭은 로그와 `diagnostics` 에)** — 대개 요청한 스트림 크기/주기를 카메라나 USB 2 연결이 지원하지 않는 것이다. `RealSenseDevice::Options` 를 바꾼다 (아래 참고). 드라이버는 1초마다 다시 시도한다.
+- **카메라가 시작되지 않음 (까닭은 로그와 `diagnostics` 에)** — 대개 요청한 스트림 크기/주기를 카메라나 USB 2 연결이 지원하지 않는 것이다. `RealSenseHardware::Options` 를 바꾼다 (아래 참고). 드라이버는 1초마다 다시 시도한다.
 - **컴파일러나 CMake 버전을 바꾼 뒤 이상한 오류가 남** — 새 빌드 디렉터리로 configure 하거나 `build/` 를 지운다.
 - **빌드 중 머신이 극도로 느려지거나 컴파일러가 강제 종료됨** — 기본 Makefile 생성기에서 숫자 없이 `-j` 를 쓰면 모든 컴파일 작업을 한꺼번에 시작한다. 그래서 여기 빌드 명령은 `-j 4` 로 적혀 있다. 코어와 RAM 이 더 많으면 숫자를 올리거나 (작업당 약 1 GB), 알아서 적당한 수를 고르는 `-G Ninja` 로 configure 한다.
 
@@ -222,12 +222,12 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 [시작하기 › 7](#7-내-프로젝트에서-사용하기) 처럼 라이브러리를 빌드에 추가한 뒤 노드를 만든다:
 
 ```cpp
-#include "realsense_srf/realsense_device.hpp"
+#include "realsense_srf/realsense_hardware.hpp"
 #include "realsense_srf/nodes/realsense_node.hpp"
 #include "srf_engine/sensor/sensor_manager.hpp"  // context.sensors()
 
-realsense_srf::RealSenseDevice::Options options;   // device 기본값은 아래 참고
-realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseDevice>(options));
+realsense_srf::RealSenseHardware::Options options;   // device 기본값은 아래 참고
+realsense_srf::RealSenseNode camera(context, std::make_unique<realsense_srf::RealSenseHardware>(options));
 // ...다른 node 들을 만든 뒤, 하드웨어 루프를 한 번 시작:
 context.sensors().start();
 ```
@@ -255,12 +255,12 @@ context.sensors().start();
 
 `pointcloud` 를 켜면 `RealSenseNode` 가 자기 color · depth 토픽을 읽어 `sensor_msgs/PointCloud2` (`x y z rgb`, FLOAT32, `point_step` 16, frame = depth optical, stamp = depth 촬영 시각) 를 낸다. 동작과 한계:
 
-- 점 수는 발행된 depth image 해상도를 따른다. 기본 `depth_decimation = 4` 면 160×120 (최대 19200 점) 이다. 더 촘촘하게 하려면 `RealSenseDevice::Options::depth_decimation` 을 낮춘다.
+- 점 수는 발행된 depth image 해상도를 따른다. 기본 `depth_decimation = 4` 면 160×120 (최대 19200 점) 이다. 더 촘촘하게 하려면 `RealSenseHardware::Options::depth_decimation` 을 낮춘다.
 - depth 와 color 는 stamp 가 0.02 s 이내인 쌍만 쓴다. 그 시각의 `color_frame` ← `depth_frame` TF 가 있어야 한다.
 - color image 밖에 떨어지는 점, color 렌즈에서 더 가까운 것에 가려진 점 (1 cm + 거리의 2 % 여유), `set_mask_provider` 가 준 polygon (color image, 0–1000 좌표) 에 걸리는 점은 버린다.
 - 입력 stamp 가 5 s 넘게 뒤로 가면 (시뮬레이터 리셋, bag 반복) 처음부터 다시 처리한다.
 
-### `RealSenseDevice::Options`
+### `RealSenseHardware::Options`
 
 | 필드 | 기본값 | 의미 |
 |---|---|---|
@@ -273,13 +273,13 @@ context.sensors().start();
 | `depth_decimation` | `4` | depth decimation 배수 (640×480 → 160×120). |
 | `enable_color`, `enable_depth` | `true` | 스트림 끄기. |
 | `auto_exposure_priority` | `true` | `true`: 어두우면 노출을 늘리느라 color 가 (point cloud 도 함께) `fps` 아래로 떨어진다. `false`: `fps` 를 지키고 영상이 어두워진다. |
-| `serial` | `""` | 시리얼 번호로 장치 선택. 비우면 이 프로세스의 다른 `RealSenseDevice` 가 안 쓰는 첫 번째 장치. |
+| `serial` | `""` | 시리얼 번호로 장치 선택. 비우면 이 프로세스의 다른 `RealSenseHardware` 가 안 쓰는 첫 번째 장치. |
 
 ### 뽑았다 다시 꽂기
 
-`RealSenseDevice` 는 카메라를 스스로 다시 연다. 앱은 할 일이 없다. 켤 때 카메라가 없거나, 켜지지 않거나, 뽑히거나, 2초 (첫 프레임은 5초) 동안 아무것도 안 오면 `stop()` 할 때까지 1초마다 찾는다:
+`RealSenseHardware` 는 카메라를 스스로 다시 연다. 앱은 할 일이 없다. 켤 때 카메라가 없거나, 켜지지 않거나, 뽑히거나, 2초 (첫 프레임은 5초) 동안 아무것도 안 오면 `stop()` 할 때까지 1초마다 찾는다:
 
-- `serial` 이 있으면 그 카메라만 쓴다. 없으면 쓰던 카메라를 기다리고, 10초가 지나면 이 프로세스의 다른 `RealSenseDevice` 가 안 쓰는 아무 카메라나 쓴다.
+- `serial` 이 있으면 그 카메라만 쓴다. 없으면 쓰던 카메라를 기다리고, 10초가 지나면 이 프로세스의 다른 `RealSenseHardware` 가 안 쓰는 아무 카메라나 쓴다.
 - 옛 영상은 내지 않고, 프레임 수는 이어서 세며, 시각은 뒤로 가지 않는다 (컴퓨터 시계를 5초 넘게 뒤로 맞춘 때만 빼고). 보정값은 다시 읽고, `RealSenseNode` 는 다음 영상부터 새 값을 쓴다.
 - `stop()` 과 `disconnect()` 는 찾는 것도 멈추며, librealsense 가 카메라를 여는 중이어도 2초 안에 돌아온다. 그 스레드는 혼자 끝나고, 다음 `start()` 는 그것이 끝나면 카메라를 얻는다.
 - `start()` 는 첫 시도가 끝나면 돌아오므로, 카메라가 있으면 바로 `calibration()` 을 읽을 수 있다.
@@ -299,11 +299,11 @@ USB 2 포트나 케이블이면 메시지 끝에 `USB 2: depth may not arrive, u
 
 | 옵션 | 기본값 | 의미 |
 |---|---|---|
-| `REALSENSE_SRF_BUILD_DEVICE` | `ON` | librealsense2 를 찾으면 `realsense_srf::device` 를 빌드. |
+| `REALSENSE_SRF_BUILD_HARDWARE` | `ON` | librealsense2 를 찾으면 `realsense_srf::hardware` 를 빌드. |
 | `REALSENSE_SRF_LIBREALSENSE_ROOT` | — | CMake 와 pkg-config 가 못 찾을 때 쓰는 librealsense2 설치 prefix. |
 | `REALSENSE_SRF_BUILD_TESTS` | 최상위 프로젝트일 때 `ON` | 단위 테스트 빌드. |
 
-`realsense_srf::device` 를 링크하는 실행 파일에는 librealsense2 로 가는 rpath 가 들어가므로 `LD_LIBRARY_PATH` 가 필요 없다.
+`realsense_srf::hardware` 를 링크하는 실행 파일에는 librealsense2 로 가는 rpath 가 들어가므로 `LD_LIBRARY_PATH` 가 필요 없다.
 
 ## 현재 한계
 
@@ -342,9 +342,9 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 
 ## 시뮬레이터
 
-렌더러로 `realsense_srf::RealSenseCamera` 를 구현하고 (`RealSenseImage` 에 JPEG/RGB color 와 16UC1 depth 를 채우고, `stamp` 를 렌더 시각으로 설정), 그 참조를 같은 `RealSenseNode` 에 넘긴다 (`RealSenseNode node(context, my_sim_camera);` — 빌려 쓰는 것이지 소유하지 않음). `align_depth.hpp` 와 `stereo_shadow` 는 시뮬레이션 depth 를 D435 의 depth 처럼 보이게 만드는 데 도움이 된다.
+렌더러로 `realsense_srf::RealSenseBaseHardware` 를 구현하고 (`RealSenseImage` 에 JPEG/RGB color 와 16UC1 depth 를 채우고, `stamp` 를 렌더 시각으로 설정), 그 참조를 같은 `RealSenseNode` 에 넘긴다 (`RealSenseNode node(context, my_sim_camera);` — 빌려 쓰는 것이지 소유하지 않음). `align_depth.hpp` 와 `stereo_shadow` 는 시뮬레이션 depth 를 D435 의 depth 처럼 보이게 만드는 데 도움이 된다.
 
-`sim/` 에 srf-simulator 용으로 그런 카메라가 있다 (`realsense_srf::sim::SimulatedRealSense`, CMake target `realsense_srf::sim`. Qt 패널은 `realsense_srf::sim_qt`). D435 의 depth 잡음은 손에 든 실물 D435 (848×480 을 2 로 솎음, 2026-12-22 · 23 녹화) 로 잰 값이고 `DepthModel::d435()` 에 있다. 필드를 0 으로 두면 그 효과가 꺼진다:
+`simulator/` 에 srf-simulator 용으로 그런 카메라가 있다 (`realsense_srf::simulator::SimulatedRealSenseHardware`, CMake target `realsense_srf::simulator`. Qt 패널은 `realsense_srf::simulator_qt`). D435 의 depth 잡음은 손에 든 실물 D435 (848×480 을 2 로 솎음, 2026-12-22 · 23 녹화) 로 잰 값이고 `DepthModel::d435()` 에 있다. 필드를 0 으로 두면 그 효과가 꺼진다:
 
 | 필드 | 값 | 뜻 |
 |---|---|---|
@@ -363,7 +363,7 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 
 ## 잰 값
 
-실물: 손에 든 D435 하나를 노트북에 꽂은 2026-12-23 녹화. 시뮬: 같은 노트북, 위 잡음을 넣은 `SimulatedRealSense`, 4.4 × 3.8 m 미로가 있는 방, 줄마다 8번. **아직 재지 않은 것**: 로봇에서의 CPU · 늦음 · 프레임 주기, 자로 잰 거리와 견준 depth 의 정확도, 뽑았다 꽂은 진짜 카메라가 돌아오는 시간.
+실물: 손에 든 D435 하나를 노트북에 꽂은 2026-12-23 녹화. 시뮬: 같은 노트북, 위 잡음을 넣은 `SimulatedRealSenseHardware`, 4.4 × 3.8 m 미로가 있는 방, 줄마다 8번. **아직 재지 않은 것**: 로봇에서의 CPU · 늦음 · 프레임 주기, 자로 잰 거리와 견준 depth 의 정확도, 뽑았다 꽂은 진짜 카메라가 돌아오는 시간.
 
 가짜 depth. 영상의 12 % 넘게 depth 가 없는 (무언가 너무 가까운) 프레임을 6장마다 하나씩 봤다:
 
@@ -386,13 +386,13 @@ target_link_libraries(my_viz_web PRIVATE realsense_srf::viz_web)   # 또는 real
 ## 디렉터리 구조
 
 ```
-include/realsense_srf/  realsense_camera.hpp  realsense_device.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
+include/realsense_srf/  realsense_base_hardware.hpp  realsense_hardware.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
                         depth_processing.hpp  point_cloud.hpp  nodes/realsense_node.hpp  nodes/depth_processor_node.hpp
-src/                    realsense_device.cpp  realsense_link.cpp (librealsense)  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
+src/                    realsense_hardware.cpp  realsense_link.cpp (librealsense)  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
                         nodes/realsense_node.cpp  nodes/depth_processor_node.cpp
 docs/                   architecture.md
-tests/                  test_realsense_device.cpp (가짜 카메라)  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
-sim/                    srf-simulator 용 시뮬 RealSense: include/realsense_srf/sim/ src/ qt/ (패널) tests/ — "시뮬레이터" 참고
+tests/                  test_realsense_hardware.cpp (가짜 카메라)  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp
+simulator/                    srf-simulator 용 시뮬 RealSense: include/realsense_srf/simulator/ src/ qt/ (패널) tests/ — "시뮬레이터" 참고
 viz/                    viewer plugins: core/ (공통) qt/ tui/ web/ tests/ — see "Viewer plugins"
 ```
 

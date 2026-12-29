@@ -1,5 +1,5 @@
 // Depth noise of the simulated RealSense, measured on a flat wall seen straight on
-#include "realsense_srf/sim/depth_model.hpp"
+#include "realsense_srf/simulator/depth_model.hpp"
 
 #include <array>
 #include <chrono>
@@ -12,11 +12,11 @@
 
 #include "realsense_srf/align_depth.hpp"
 #include "realsense_srf/point_cloud.hpp"
-#include "realsense_srf/sim/simulated_realsense.hpp"
+#include "realsense_srf/simulator/simulated_realsense_hardware.hpp"
 #include "test_framework.hpp"
 
 namespace srender = srf_simulator::render;
-using realsense_srf::sim::DepthModel;
+using realsense_srf::simulator::DepthModel;
 
 namespace {
 
@@ -43,7 +43,7 @@ std::vector<srender::Instance> textured_wall(const DepthModel& model, double z, 
 }
 
 std::vector<std::uint16_t> shoot(const DepthModel& model, const std::vector<srender::Instance>& scene, std::mt19937* rng) {
-  return realsense_srf::sim::render_depth(model, realsense_srf::sim::depth_camera(model, {}), scene, {}, {}, rng);
+  return realsense_srf::simulator::render_depth(model, realsense_srf::simulator::depth_camera(model, {}), scene, {}, {}, rng);
 }
 
 // Disparity error (px) of the valid wall pixels, 0 where there is no depth; rows of model.depth_width
@@ -155,9 +155,9 @@ SRF_TEST(part_of_the_noise_stays_while_the_camera_is_still) {
   const DepthModel model = DepthModel::d435();
   const auto scene = wall(2.0);
   std::mt19937 rng(42);
-  realsense_srf::sim::HeldNoise held;
+  realsense_srf::simulator::HeldNoise held;
   const auto shot = [&](double yaw) {
-    const auto depth = realsense_srf::sim::render_depth(model, realsense_srf::sim::depth_camera(model, srender::Pose::axis_angle({0.0, 1.0, 0.0}, yaw)), scene, {}, {}, &rng, &held);
+    const auto depth = realsense_srf::simulator::render_depth(model, realsense_srf::simulator::depth_camera(model, srender::Pose::axis_angle({0.0, 1.0, 0.0}, yaw)), scene, {}, {}, &rng, &held);
     std::vector<double> error;
     for (int v = 100; v < 260; ++v)
       for (int u = 200; u < 440; ++u) {
@@ -252,8 +252,8 @@ SRF_TEST(part_of_the_wrong_matches_stays_while_the_camera_is_still) {
   const DepthModel model = DepthModel::d435();
   const auto scene = wall(0.1);
   std::mt19937 rng(42);
-  realsense_srf::sim::HeldNoise held;
-  const auto shot = [&](double x) { return realsense_srf::sim::render_depth(model, realsense_srf::sim::depth_camera(model, srender::Pose::translation(x, 0.0, 0.0)), scene, {}, {}, &rng, &held); };
+  realsense_srf::simulator::HeldNoise held;
+  const auto shot = [&](double x) { return realsense_srf::simulator::render_depth(model, realsense_srf::simulator::depth_camera(model, srender::Pose::translation(x, 0.0, 0.0)), scene, {}, {}, &rng, &held); };
   int both_still = 0, both_moved = 0, still = 0, moved = 0;
   constexpr int kRounds = 40;
   for (int i = 0; i < kRounds; ++i) {
@@ -270,7 +270,7 @@ SRF_TEST(mount_error_and_body_tilt_move_the_rendered_camera) {
     void add_render_instances(std::vector<srender::Instance>& out, bool) const override { out.push_back(box(1.0, 0.1, 0.0, 2.05)); }
   };
   const auto depth = [](std::uint32_t seed, double meters, double degrees, srf_engine::msgs::Pose2D pose = {}, double roll = 0.0) {
-    realsense_srf::sim::SimulatedRealSenseOptions options;
+    realsense_srf::simulator::SimulatedRealSenseOptions options;
     options.urdf_text = "<robot name=\"r\"><link name=\"camera\"/></robot>";
     options.color_link = options.depth_link = "camera";
     options.noisy = false;
@@ -279,7 +279,7 @@ SRF_TEST(mount_error_and_body_tilt_move_the_rendered_camera) {
     Mount mount;
     mount.pose = pose, mount.tilt = {roll, 0.0};
     const Scene scene;
-    realsense_srf::sim::SimulatedRealSense camera(options);
+    realsense_srf::simulator::SimulatedRealSenseHardware camera(options);
     camera.attach(mount, &scene);
     camera.start();
     mount.callback(0.0);
@@ -312,13 +312,13 @@ SRF_TEST(calibration_puts_the_colour_on_the_shape) {  // the D435's colour lens 
       }
     }
   };
-  realsense_srf::sim::SimulatedRealSenseOptions options;
+  realsense_srf::simulator::SimulatedRealSenseOptions options;
   options.urdf_text = "<robot name=\"r\"><link name=\"camera\"/></robot>";
   options.color_link = options.depth_link = "camera";
   options.noisy = false;
   Mount mount;
   const Scene scene;
-  realsense_srf::sim::SimulatedRealSense camera(options);
+  realsense_srf::simulator::SimulatedRealSenseHardware camera(options);
   camera.attach(mount, &scene);
   camera.start();
   mount.callback(0.0);

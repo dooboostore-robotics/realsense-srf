@@ -2,7 +2,7 @@
 
 # 구조
 
-> **요약**: `RealSenseNode` 가 카메라 하나를 돌린다. `RealSenseDevice` 는 가장 새 color 와 depth 프레임을 갖고 있고, 뽑힌 뒤에는 스스로 카메라를 찾는다. `RealSenseSensor` 는 그것을 낸다. `DepthProcessorNode` 는 없어도 되는 둘째 노드로, 토픽과 TF 만 읽는다. 파라미터와 토픽은 [README](../README_KO.md) 에 있다.
+> **요약**: `RealSenseNode` 가 카메라 하나를 돌린다. `RealSenseHardware` 는 가장 새 color 와 depth 프레임을 갖고 있고, 뽑힌 뒤에는 스스로 카메라를 찾는다. `RealSenseSensor` 는 그것을 낸다. `DepthProcessorNode` 는 없어도 되는 둘째 노드로, 토픽과 TF 만 읽는다. 파라미터와 토픽은 [README](../README_KO.md) 에 있다.
 
 ## 부분
 
@@ -10,7 +10,7 @@
 flowchart LR
     CAM["D400 카메라"] --> LINK
     subgraph N["RealSenseNode"]
-        LINK["RealSenseLink<br/>librealsense"] --> DEV["RealSenseDevice<br/>가장 새 프레임"]
+        LINK["RealSenseLink<br/>librealsense"] --> DEV["RealSenseHardware<br/>가장 새 프레임"]
         DEV --> SEN["RealSenseSensor"]
         SEN --> IMG["color ·<br/>depth 영상"]
         IMG --> CLD["camera_info,<br/>점구름"]
@@ -24,8 +24,8 @@ flowchart LR
 | 부분 | 코드 | 하는 일 |
 |---|---|---|
 | 링크 | `src/realsense_link.hpp` · `.cpp` | librealsense 에 시키는 일 전부: 목록, 열기, 읽기. 화소를 솎고 JPEG 로 바꾼다. 시험은 여기에 가짜 카메라를 끼운다 |
-| 장치 | `RealSenseDevice` | 카메라를 찾아 열고 읽는다. 스트림마다 가장 새 프레임을 갖고 있고, 놓치면 다시 연다 |
-| 인터페이스 | `RealSenseCamera` | 센서가 말을 거는 상대. `realsense_srf::sim::SimulatedRealSense` 도 이것을 구현한다 |
+| 장치 | `RealSenseHardware` | 카메라를 찾아 열고 읽는다. 스트림마다 가장 새 프레임을 갖고 있고, 놓치면 다시 연다 |
+| 인터페이스 | `RealSenseBaseHardware` | 센서가 말을 거는 상대. `realsense_srf::simulator::SimulatedRealSenseHardware` 도 이것을 구현한다 |
 | 센서 | `RealSenseSensor` | 새 프레임을 가져와 내고, fps 를 세고, 1 초에 한 번 `diagnostics` 를 낸다 |
 | 노드 | `RealSenseNode` | 파라미터. 자기 영상을 구독해 `camera_info` 와 점구름을 더한다 |
 | depth 처리 | `DepthProcessorNode`, `process_depth()` | 가리기 → 거리 → 바닥 맞추기 → 몸 → 빈틈 메우기 → color 에 맞추기 |
@@ -34,14 +34,14 @@ flowchart LR
 
 | 스레드 | 도는 것 | 참고 |
 |---|---|---|
-| 장치 워커 | `RealSenseDevice::Impl::work` | `start()` 마다 하나. 기다리지 않고 librealsense 에 프레임을 묻는다. 없는 동안은 5 ms 마다 |
+| 장치 워커 | `RealSenseHardware::Impl::work` | `start()` 마다 하나. 기다리지 않고 librealsense 에 프레임을 묻는다. 없는 동안은 5 ms 마다 |
 | librealsense 의 것 | SDK 안 | 프레임 큐를 채우고 USB 의 변화를 알린다 |
 | 센서 루프 | `context.sensors()` → `RealSenseSensor::read` | 앱의 모든 센서에 스레드 하나, `period` 마다. 시뮬레이션 시각에서는 이 스레드가 없다: 시각을 움직이는 스레드가 부른다 |
 | 노드 콜백 | 노드마다의 strand | 영상 구독 → `camera_info`, 파라미터, `DepthProcessorNode` 의 진단 타이머 |
 | 점구름 | `RealSenseNode::point_cloud_loop` | 가장 새 depth 영상과, 거기서 0.02 초 안의 color 영상 |
 | depth 처리 | `DepthProcessorNode::loop` | 가장 새 depth 영상. 밀리면 오래된 것은 건너뛴다 |
 
-`stop()` 은 장치 워커를 최대 1.5 초 기다린다. librealsense 는 카메라를 여는 동안 끊을 수 없다: 그때 워커는 나중에 스스로 끝나고, 카메라를 닫을 때까지 이 프로세스의 다른 `RealSenseDevice` 는 그 카메라를 잡지 않는다.
+`stop()` 은 장치 워커를 최대 1.5 초 기다린다. librealsense 는 카메라를 여는 동안 끊을 수 없다: 그때 워커는 나중에 스스로 끝나고, 카메라를 닫을 때까지 이 프로세스의 다른 `RealSenseHardware` 는 그 카메라를 잡지 않는다.
 
 ## 흐름
 
@@ -50,7 +50,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     participant C as 카메라
-    participant D as RealSenseDevice
+    participant D as RealSenseHardware
     participant S as RealSenseSensor
     participant N as RealSenseNode
     participant P as DepthProcessorNode
@@ -96,7 +96,7 @@ stateDiagram-v2
     Stopped --> Starting: start()
 ```
 
-열 수 없는 카메라는 Starting 에 머물고 1 초마다 다시 해 본다. Lost 일 때 멈춘 장치는 `start()` 뒤에도 프레임이 올 때까지 Lost 다. `Unknown` 은 상태를 알려 주지 않는 `RealSenseCamera` (시뮬레이터) 의 것이다: 그때는 `running` 과 프레임의 나이로 정한다.
+열 수 없는 카메라는 Starting 에 머물고 1 초마다 다시 해 본다. Lost 일 때 멈춘 장치는 `start()` 뒤에도 프레임이 올 때까지 Lost 다. `Unknown` 은 상태를 알려 주지 않는 `RealSenseBaseHardware` (시뮬레이터) 의 것이다: 그때는 `running` 과 프레임의 나이로 정한다.
 
 ## 메시지
 

@@ -6,16 +6,16 @@
 #include <string>
 #include <vector>
 
-#include "realsense_srf/realsense_device.hpp"
+#include "realsense_srf/realsense_hardware.hpp"
 
-// Private: everything RealSenseDevice asks of librealsense. The tests put a fake camera here (tests/test_realsense_device.cpp).
+// Private: everything RealSenseHardware asks of librealsense. The tests put a fake camera here (tests/test_realsense_hardware.cpp).
 namespace realsense_srf {
 
 struct RealSenseInfo {
   std::string serial, firmware, product, usb;
 };
 struct RealSenseLens {
-  RealSenseDevice::FieldsOfView fov;
+  RealSenseHardware::FieldsOfView fov;
   std::optional<CameraCalibration> calibration;
 };
 struct RealSenseFrames {
@@ -30,7 +30,7 @@ class RealSenseLink {
   [[nodiscard]] virtual RealSenseLens open(const std::string& serial) = 0;    // starts the streams
   [[nodiscard]] virtual std::optional<RealSenseFrames> poll() = 0;            // the newest frames, nullopt = none yet; never waits
 };
-[[nodiscard]] std::unique_ptr<RealSenseLink> make_realsense_link(const RealSenseDevice::Options& options);
+[[nodiscard]] std::unique_ptr<RealSenseLink> make_realsense_link(const RealSenseHardware::Options& options);
 
 struct RealSenseTimes {
   std::chrono::milliseconds retry{1000};        // between two looks for the camera

@@ -1,5 +1,5 @@
 #pragma once
-// A simulated RealSense camera: the same RealSenseCamera interface as the real device, fed by srf-simulator.
+// A simulated RealSense camera: the same RealSenseBaseHardware interface as the real device, fed by srf-simulator.
 //   - As a simulator plugin (srf_simulator::SimPlugin) it finds the robot's CameraMount and the world's SceneSource, or a tool
 //     can attach() them directly. At each camera tick (simulation thread) it copies the scene and queues a render job;
 //     a worker thread rasterises colour (RGB8) and depth (16UC1 mm, from the depth sensor's own pose and FOV).
@@ -18,14 +18,14 @@
 #include <thread>
 #include <vector>
 
-#include "realsense_srf/realsense_camera.hpp"
-#include "realsense_srf/sim/depth_model.hpp"
+#include "realsense_srf/realsense_base_hardware.hpp"
+#include "realsense_srf/simulator/depth_model.hpp"
 #include "srf_simulator/mounts/camera_mount.hpp"
 #include "srf_simulator/render/scene_renderer.hpp"
 #include "srf_simulator/render/scene_source.hpp"
 #include "srf_simulator/sim_plugin.hpp"
 
-namespace realsense_srf::sim {
+namespace realsense_srf::simulator {
 
 struct SimulatedRealSenseOptions {
   DepthModel model = DepthModel::d435();
@@ -49,12 +49,12 @@ struct SimulatedRealSenseOptions {
   double auto_exposure_target = 0.0;  // mean brightness (0–255) the colour gain drifts to, within about 0.3 s. 0 = fixed gain
 };
 
-class SimulatedRealSense final : public realsense_srf::RealSenseCamera, public srf_simulator::SimPlugin {
+class SimulatedRealSenseHardware final : public realsense_srf::RealSenseBaseHardware, public srf_simulator::SimPlugin {
  public:
-  explicit SimulatedRealSense(SimulatedRealSenseOptions options);
-  ~SimulatedRealSense() override;
-  SimulatedRealSense(const SimulatedRealSense&) = delete;
-  SimulatedRealSense& operator=(const SimulatedRealSense&) = delete;
+  explicit SimulatedRealSenseHardware(SimulatedRealSenseOptions options);
+  ~SimulatedRealSenseHardware() override;
+  SimulatedRealSenseHardware(const SimulatedRealSenseHardware&) = delete;
+  SimulatedRealSenseHardware& operator=(const SimulatedRealSenseHardware&) = delete;
 
   // srf_simulator::SimPlugin: needs the robot's CameraMount; draws the world's SceneSource when it has one
   void initialize(srf_simulator::SimHost& host, srf_simulator::RobotSlot& robot) override;  // attaches to that robot's mount
@@ -64,7 +64,7 @@ class SimulatedRealSense final : public realsense_srf::RealSenseCamera, public s
   void attach(srf_simulator::mounts::CameraMount& camera, const srf_simulator::render::SceneSource* scene, const srf_simulator::World* world = nullptr);
   void detach();
 
-  // realsense_srf::RealSenseCamera
+  // realsense_srf::RealSenseBaseHardware
   void start() override;
   void stop() override;
   void connect() override { start(); }
@@ -128,4 +128,4 @@ class SimulatedRealSense final : public realsense_srf::RealSenseCamera, public s
   double exposed_at_ = 0.0, gain_ = 1.0;
 };
 
-}  // namespace realsense_srf::sim
+}  // namespace realsense_srf::simulator

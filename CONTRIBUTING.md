@@ -40,10 +40,10 @@ ctest --test-dir build --output-on-failure
 ```
 
 The tests are `realsense_srf_tests` (image and depth helpers, both nodes, the device against a fake camera); they need no
-camera. Inside a build that has srf-simulator, `realsense_srf_sim_tests` checks the simulated depth; with srf-viz's
+camera. Inside a build that has srf-simulator, `realsense_srf_simulator_tests` checks the simulated depth; with srf-viz's
 terminal library and `-DREALSENSE_SRF_VIZ_BUILD_TESTS=ON`, `realsense_srf_viz_tests` checks the terminal screen. Point
 `-DREALSENSE_SRF_LIBREALSENSE_ROOT=` at a librealsense2 install that CMake cannot find, or turn the device off with
-`-DREALSENSE_SRF_BUILD_DEVICE=OFF`.
+`-DREALSENSE_SRF_BUILD_HARDWARE=OFF`.
 
 Tests use srf-engine's small test framework (`tests/test_framework.hpp` in srf-engine): write a test with
 `SRF_TEST(name) { ... }` and check with `CHECK(...)`, `CHECK_EQ(...)`, `CHECK_NEAR(...)` and friends. Tests are
@@ -51,7 +51,7 @@ registered with CTest, so `ctest --test-dir build` runs them all.
 
 ## Working with hardware
 
-The unit tests run without hardware. If your change touches `RealSenseDevice` or the sensor node, also test it with a
+The unit tests run without hardware. If your change touches `RealSenseHardware` or the sensor node, also test it with a
 real camera and say so in the PR (camera model and firmware, librealsense2 version, OS, resolution / fps you saw).
 
 ## Coding style

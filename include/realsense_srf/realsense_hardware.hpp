@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-#include "realsense_srf/realsense_camera.hpp"
+#include "realsense_srf/realsense_base_hardware.hpp"
 
 namespace realsense_srf {
 
@@ -11,10 +11,10 @@ namespace realsense_srf {
 // processes them on a worker thread (color: decimation + JPEG, depth: raw 16UC1)
 // and keeps only the latest frame. take_color/take_depth only copy the cache.
 // A camera that is not there, does not start, is unplugged or sends nothing for 2 s is looked for every second until stop():
-// the one with Options::serial, else the one it had before (after 10 s any other that no RealSenseDevice of this process uses).
+// the one with Options::serial, else the one it had before (after 10 s any other that no RealSenseHardware of this process uses).
 // The counters and the image stamps go on where they were. stats() says what it is doing.
 // Topic publishing, frames and diagnostics belong to the Sensor layer (RealSenseSensor).
-class RealSenseDevice final : public RealSenseCamera {
+class RealSenseHardware final : public RealSenseBaseHardware {
  public:
   struct Options {
     // The stream the D435 supports reliably is 640x480.
@@ -37,16 +37,16 @@ class RealSenseDevice final : public RealSenseCamera {
     // Like ROS rgb_camera.auto_exposure_priority: true lets the color stream drop below fps for a longer exposure in dim light
     // (30 → 15 · 10 · 7.5 — the point cloud, paired with color, drops with it). false keeps fps, the image gets darker.
     bool auto_exposure_priority = true;
-    // Empty = the first device that no other RealSenseDevice of this process uses. Set it when several are connected.
+    // Empty = the first device that no other RealSenseHardware of this process uses. Set it when several are connected.
     std::string serial;
   };
 
-  RealSenseDevice();
-  explicit RealSenseDevice(Options options);
-  ~RealSenseDevice() override;
+  RealSenseHardware();
+  explicit RealSenseHardware(Options options);
+  ~RealSenseHardware() override;
 
-  RealSenseDevice(const RealSenseDevice&) = delete;
-  RealSenseDevice& operator=(const RealSenseDevice&) = delete;
+  RealSenseHardware(const RealSenseHardware&) = delete;
+  RealSenseHardware& operator=(const RealSenseHardware&) = delete;
 
   void start() override;  // returns after the first try, so that calibration() is there; no camera is no error
   void stop() override;   // returns within 2 s, even while a camera is being opened

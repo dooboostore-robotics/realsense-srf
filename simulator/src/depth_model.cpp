@@ -1,4 +1,4 @@
-#include "realsense_srf/sim/depth_model.hpp"
+#include "realsense_srf/simulator/depth_model.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,7 +6,7 @@
 #include "realsense_srf/align_depth.hpp"
 #include "srf_simulator/render/gpu_renderer.hpp"
 
-namespace realsense_srf::sim {
+namespace realsense_srf::simulator {
 
 namespace {
 
@@ -273,4 +273,4 @@ std::vector<std::uint16_t> render_depth(const DepthModel& model, const srf_simul
   return out;
 }
 
-}  // namespace realsense_srf::sim
+}  // namespace realsense_srf::simulator

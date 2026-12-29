@@ -47,9 +47,9 @@ struct RealSenseStats {
   std::string usb;  // link of the real device, e.g. "3.2" or "2.1" (a long or USB 2 cable: depth may not arrive); empty = unknown
 };
 
-// Device interface shared by the real RealSenseDevice and the simulator's SimulatorRealSense.
+// Device interface shared by the real RealSenseHardware and the simulator's SimulatorRealSense.
 // Hardware covers only the physical layer; topic publishing belongs to the Sensor layer.
-class RealSenseCamera : public srf_engine::hardware::Hardware {
+class RealSenseBaseHardware : public srf_engine::hardware::Hardware {
  public:
   // Returns only when a new frame is available, otherwise nullopt.
   // Implementations must only copy a cache their worker already processed (no encoding on the consumer thread).

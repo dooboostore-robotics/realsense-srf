@@ -1,4 +1,4 @@
-#include "realsense_srf/sim/simulated_realsense.hpp"
+#include "realsense_srf/simulator/simulated_realsense_hardware.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,12 +10,12 @@
 #include "realsense_srf/frame_encode.hpp"
 #include "srf_simulator/render/gpu_renderer.hpp"
 
-namespace realsense_srf::sim {
+namespace realsense_srf::simulator {
 
 namespace srender = srf_simulator::render;
 using Clock = std::chrono::steady_clock;
 
-SimulatedRealSense::SimulatedRealSense(SimulatedRealSenseOptions options)
+SimulatedRealSenseHardware::SimulatedRealSenseHardware(SimulatedRealSenseOptions options)
     : srf_simulator::SimPlugin({"realsense_srf." + options.model.product, "RealSense " + options.model.product + " (sim)", "1.0", {"CameraMount"}}),
       options_(std::move(options)),
       robot_mesh_(options_.urdf_text.empty() ? std::make_unique<srender::RobotMesh>(options_.urdf_path)
@@ -42,44 +42,44 @@ SimulatedRealSense::SimulatedRealSense(SimulatedRealSenseOptions options)
   }
 }
 
-SimulatedRealSense::~SimulatedRealSense() {
+SimulatedRealSenseHardware::~SimulatedRealSenseHardware() {
   stop();
   detach();
 }
 
-void SimulatedRealSense::initialize(srf_simulator::SimHost& host, srf_simulator::RobotSlot& robot) {
+void SimulatedRealSenseHardware::initialize(srf_simulator::SimHost& host, srf_simulator::RobotSlot& robot) {
   robot_ = &robot;
   auto* mount = robot.mount<srf_simulator::mounts::CameraMount>();
   if (mount == nullptr) {
-    std::fprintf(stderr, "[realsense_srf::sim] the robot has no CameraMount — the camera stays dark\n");
+    std::fprintf(stderr, "[realsense_srf::simulator] the robot has no CameraMount — the camera stays dark\n");
     return;
   }
   attach(*mount, host.world_as<srender::SceneSource>(), &host.world());
 }
 
-void SimulatedRealSense::shutdown() {
+void SimulatedRealSenseHardware::shutdown() {
   stop();
   detach();
 }
 
-void SimulatedRealSense::attach(srf_simulator::mounts::CameraMount& camera, const srender::SceneSource* scene, const srf_simulator::World* world) {
+void SimulatedRealSenseHardware::attach(srf_simulator::mounts::CameraMount& camera, const srender::SceneSource* scene, const srf_simulator::World* world) {
   camera_mount_ = &camera;
   scene_ = scene;
   world_ = world;
   camera.set_camera_callback(this, [this](double time) { render(time); });
 }
 
-void SimulatedRealSense::detach() {
+void SimulatedRealSenseHardware::detach() {
   if (camera_mount_ != nullptr) camera_mount_->set_camera_callback(this, {});
   camera_mount_ = nullptr;
 }
 
-void SimulatedRealSense::start() {
+void SimulatedRealSenseHardware::start() {
   if (running_.exchange(true)) return;
   if (!worker_.joinable()) worker_ = std::thread([this] { worker_loop(); });
 }
 
-void SimulatedRealSense::stop() {
+void SimulatedRealSenseHardware::stop() {
   running_.store(false);
   {
     std::lock_guard<std::mutex> lock(job_mutex_);
@@ -91,7 +91,7 @@ void SimulatedRealSense::stop() {
   worker_stop_ = false;
 }
 
-void SimulatedRealSense::render(double time) {
+void SimulatedRealSenseHardware::render(double time) {
   if (!running_.load() || camera_mount_ == nullptr) return;
   instances_.clear();
   if (scene_ != nullptr) {
@@ -135,7 +135,7 @@ void SimulatedRealSense::render(double time) {
   job_cv_.notify_one();
 }
 
-void SimulatedRealSense::expose(srender::Frame& frame, const srender::Camera& camera, double stamp) {
+void SimulatedRealSenseHardware::expose(srender::Frame& frame, const srender::Camera& camera, double stamp) {
   const double dt = exposed_pose_ ? stamp - exposed_at_ : 0.0;
   if (dt > 0.0 && options_.exposure > 0.0) {
     const auto turned = exposed_pose_->inverse() * camera.world_from_optical;  // small: the off-diagonals are the turn about x and y
@@ -163,7 +163,7 @@ void SimulatedRealSense::expose(srender::Frame& frame, const srender::Camera& ca
   exposed_pose_ = camera.world_from_optical, exposed_at_ = stamp;
 }
 
-void SimulatedRealSense::worker_loop() {
+void SimulatedRealSenseHardware::worker_loop() {
   srender::Frame frame;
   while (true) {
     Job job;
@@ -214,7 +214,7 @@ void SimulatedRealSense::worker_loop() {
   }
 }
 
-std::optional<RealSenseImage> SimulatedRealSense::take_color() {
+std::optional<RealSenseImage> SimulatedRealSenseHardware::take_color() {
   RealSenseImage color;
   {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -229,26 +229,26 @@ std::optional<RealSenseImage> SimulatedRealSense::take_color() {
   return color;
 }
 
-std::optional<RealSenseImage> SimulatedRealSense::take_depth() {
+std::optional<RealSenseImage> SimulatedRealSenseHardware::take_depth() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (depth_seq_ == depth_taken_ || depth_.data.empty()) return std::nullopt;
   depth_taken_ = depth_seq_;
   return depth_;
 }
 
-std::optional<RealSenseImage> SimulatedRealSense::snapshot_color() const {
+std::optional<RealSenseImage> SimulatedRealSenseHardware::snapshot_color() const {
   std::lock_guard<std::mutex> lock(mutex_);
   if (color_.data.empty()) return std::nullopt;
   return color_;
 }
 
-std::optional<RealSenseImage> SimulatedRealSense::snapshot_depth() const {
+std::optional<RealSenseImage> SimulatedRealSenseHardware::snapshot_depth() const {
   std::lock_guard<std::mutex> lock(mutex_);
   if (depth_.data.empty()) return std::nullopt;
   return depth_;
 }
 
-RealSenseStats SimulatedRealSense::stats() const {
+RealSenseStats SimulatedRealSenseHardware::stats() const {
   RealSenseStats result;
   std::lock_guard<std::mutex> lock(mutex_);
   result.running = running_.load();
@@ -264,7 +264,7 @@ RealSenseStats SimulatedRealSense::stats() const {
   return result;
 }
 
-std::string SimulatedRealSense::noise_summary() const {
+std::string SimulatedRealSenseHardware::noise_summary() const {
   const DepthModel& m = options_.model;
   char buffer[320];
   std::snprintf(buffer, sizeof(buffer), "mount_error=%.1fmm/%.2fdeg", options_.mount_error_m * 1000.0, options_.mount_error_deg);
@@ -276,4 +276,4 @@ std::string SimulatedRealSense::noise_summary() const {
   return buffer;
 }
 
-}  // namespace realsense_srf::sim
+}  // namespace realsense_srf::simulator

@@ -1,4 +1,4 @@
-#include "realsense_sim_panel.hpp"
+#include "realsense_simulator_panel.hpp"
 
 #include <QDialog>
 #include <QFont>
@@ -17,7 +17,7 @@
 
 #include "srf_simulator/scene/sim_ui_plugin.hpp"
 
-namespace realsense_srf::sim {
+namespace realsense_srf::simulator {
 
 namespace {
 
@@ -38,7 +38,7 @@ QRgb depth_color(std::uint16_t millimeters) {
 
 }  // namespace
 
-RealSenseSimPanel::RealSenseSimPanel(SimulatedRealSense& camera, QWidget* parent)
+RealSenseSimPanel::RealSenseSimPanel(SimulatedRealSenseHardware& camera, QWidget* parent)
     : QWidget(parent), camera_(camera) {
   setObjectName("camera-panel");
   setMinimumWidth(280);
@@ -172,17 +172,17 @@ void RealSenseSimPanel::refresh() {
   stats_->setText(QString::fromUtf8(text));
 }
 
-}  // namespace realsense_srf::sim
+}  // namespace realsense_srf::simulator
 
-namespace realsense_srf::sim {
+namespace realsense_srf::simulator {
 
-void RealSenseSimUiPlugin::initialize(srf_simulator::SimWindowHost& host) {
-  std::vector<SimulatedRealSense*> cameras;
+void RealSenseSimulatorUiPlugin::initialize(srf_simulator::SimWindowHost& host) {
+  std::vector<SimulatedRealSenseHardware*> cameras;
   if (camera_ != nullptr) {
     cameras.push_back(camera_);
   } else if (auto* simulation = host.simulation()) {  // every simulated RealSense attached to the simulator
     for (auto* plugin : simulation->plugins()) {
-      if (auto* camera = dynamic_cast<SimulatedRealSense*>(plugin)) cameras.push_back(camera);
+      if (auto* camera = dynamic_cast<SimulatedRealSenseHardware*>(plugin)) cameras.push_back(camera);
     }
   }
   int index = 0;
@@ -195,4 +195,4 @@ void RealSenseSimUiPlugin::initialize(srf_simulator::SimWindowHost& host) {
   }
 }
 
-}  // namespace realsense_srf::sim
+}  // namespace realsense_srf::simulator

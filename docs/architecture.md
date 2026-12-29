@@ -2,7 +2,7 @@ English · [한국어](architecture_KO.md)
 
 # Architecture
 
-> **Summary**: `RealSenseNode` runs one camera: `RealSenseDevice` keeps the newest color and depth frame and looks for the camera by itself after an unplug, `RealSenseSensor` publishes them. `DepthProcessorNode` is a second, optional node that only reads topics and TF. Parameters and topics are in the [README](../README.md).
+> **Summary**: `RealSenseNode` runs one camera: `RealSenseHardware` keeps the newest color and depth frame and looks for the camera by itself after an unplug, `RealSenseSensor` publishes them. `DepthProcessorNode` is a second, optional node that only reads topics and TF. Parameters and topics are in the [README](../README.md).
 
 ## Parts
 
@@ -10,7 +10,7 @@ English · [한국어](architecture_KO.md)
 flowchart LR
     CAM["D400 camera"] --> LINK
     subgraph N["RealSenseNode"]
-        LINK["RealSenseLink<br/>librealsense"] --> DEV["RealSenseDevice<br/>newest frame"]
+        LINK["RealSenseLink<br/>librealsense"] --> DEV["RealSenseHardware<br/>newest frame"]
         DEV --> SEN["RealSenseSensor"]
         SEN --> IMG["color and<br/>depth images"]
         IMG --> CLD["camera_info,<br/>point cloud"]
@@ -24,8 +24,8 @@ flowchart LR
 | Part | Code | What it does |
 |---|---|---|
 | link | `src/realsense_link.hpp` · `.cpp` | Everything asked of librealsense: list, open, poll. Decimates, encodes JPEG. The tests put a fake camera here |
-| device | `RealSenseDevice` | Finds, opens and reads the camera, holds the newest frame of each stream, opens it again after a loss |
-| interface | `RealSenseCamera` | What the sensor talks to; `realsense_srf::sim::SimulatedRealSense` implements it too |
+| device | `RealSenseHardware` | Finds, opens and reads the camera, holds the newest frame of each stream, opens it again after a loss |
+| interface | `RealSenseBaseHardware` | What the sensor talks to; `realsense_srf::simulator::SimulatedRealSenseHardware` implements it too |
 | sensor | `RealSenseSensor` | Takes new frames and publishes them, counts fps, publishes `diagnostics` once a second |
 | node | `RealSenseNode` | Parameters; subscribes to its own images and adds `camera_info` and the point cloud |
 | depth processing | `DepthProcessorNode`, `process_depth()` | mask → range → floor fit → body → fill gaps → align to color |
@@ -34,14 +34,14 @@ flowchart LR
 
 | Thread | Runs | Notes |
 |---|---|---|
-| device worker | `RealSenseDevice::Impl::work` | One per `start()`. Asks librealsense for frames without waiting, every 5 ms while there are none |
+| device worker | `RealSenseHardware::Impl::work` | One per `start()`. Asks librealsense for frames without waiting, every 5 ms while there are none |
 | librealsense's own | inside the SDK | Fills the frame queue; reports a change on USB |
 | sensor loop | `context.sensors()` → `RealSenseSensor::read` | One thread for all sensors of the app, every `period`. With simulated time there is no such thread: the thread that moves the time calls it |
 | node callbacks | the strand of each node | Image subscriptions → `camera_info`, parameters, the diagnostics timer of `DepthProcessorNode` |
 | point cloud | `RealSenseNode::point_cloud_loop` | Newest depth image, color image within 0.02 s of it |
 | depth processing | `DepthProcessorNode::loop` | Newest depth image; older ones are skipped when it falls behind |
 
-`stop()` waits at most 1.5 s for the device worker. librealsense cannot be interrupted while it opens a camera: then the worker ends by itself, and until it has closed the camera no other `RealSenseDevice` of the process takes that one.
+`stop()` waits at most 1.5 s for the device worker. librealsense cannot be interrupted while it opens a camera: then the worker ends by itself, and until it has closed the camera no other `RealSenseHardware` of the process takes that one.
 
 ## Flow
 
@@ -50,7 +50,7 @@ A frame, and an unplug:
 ```mermaid
 sequenceDiagram
     participant C as camera
-    participant D as RealSenseDevice
+    participant D as RealSenseHardware
     participant S as RealSenseSensor
     participant N as RealSenseNode
     participant P as DepthProcessorNode
@@ -96,7 +96,7 @@ stateDiagram-v2
     Stopped --> Starting: start()
 ```
 
-A camera that cannot be opened stays in Starting and is tried again every second. A device stopped while Lost is Lost again after `start()`, until a frame comes. `Unknown` is for a `RealSenseCamera` that does not report a state (a simulator): then `running` and the age of the frames decide.
+A camera that cannot be opened stays in Starting and is tried again every second. A device stopped while Lost is Lost again after `start()`, until a frame comes. `Unknown` is for a `RealSenseBaseHardware` that does not report a state (a simulator): then `running` and the age of the frames decide.
 
 ## Messages
 

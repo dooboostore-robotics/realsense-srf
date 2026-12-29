@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "realsense_srf/nodes/realsense_node.hpp"
-#include "realsense_srf/realsense_camera.hpp"
+#include "realsense_srf/realsense_base_hardware.hpp"
 #include "srf_engine/cloud_io.hpp"
 #include "srf_engine/sensor/sensor_manager.hpp"
 #include "srf_engine/time/time.hpp"
@@ -15,7 +15,7 @@
 
 namespace {
 
-class NoCameraBase : public realsense_srf::RealSenseCamera {  // frames come in on the topics instead
+class NoCameraBase : public realsense_srf::RealSenseBaseHardware {  // frames come in on the topics instead
  public:
   void start() override {}
   void stop() override {}
@@ -36,7 +36,7 @@ srf_engine::msgs::Image color(double stamp, std::uint8_t r, std::uint8_t g, std:
   return image;
 }
 
-class FrameCamera final : public realsense_srf::RealSenseCamera {  // a new frame on every take
+class FrameCamera final : public realsense_srf::RealSenseBaseHardware {  // a new frame on every take
  public:
   void start() override {}
   void stop() override {}

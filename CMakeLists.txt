@@ -35,7 +35,7 @@ endif()
 option(REALSENSE_SRF_BUILD_TESTS "Build realsense_srf tests" ${PROJECT_IS_TOP_LEVEL})
 
 # Camera interface, frame helpers (JPEG, decimation, depth→color alignment) and the image sensor node.
-# Needs no librealsense2, so a simulator can implement RealSenseCamera and reuse the node.
+# Needs no librealsense2, so a simulator can implement RealSenseBaseHardware and reuse the node.
 find_package(JPEG REQUIRED)
 add_library(realsense_srf STATIC
   src/nodes/realsense_node.cpp
@@ -49,11 +49,11 @@ add_library(realsense_srf::realsense_srf ALIAS realsense_srf)
 target_include_directories(realsense_srf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(realsense_srf PUBLIC srf_engine::srf_engine srf_tf::srf_tf JPEG::JPEG)
 
-# The real device (librealsense2). Built only when librealsense2 is found; check with if(TARGET realsense_srf::device).
+# The real device (librealsense2). Built only when librealsense2 is found; check with if(TARGET realsense_srf::hardware).
 # Point REALSENSE_SRF_LIBREALSENSE_ROOT, CMAKE_PREFIX_PATH or PKG_CONFIG_PATH at a non-standard install.
-option(REALSENSE_SRF_BUILD_DEVICE "Build the librealsense2 device" ON)
+option(REALSENSE_SRF_BUILD_HARDWARE "Build the librealsense2 device" ON)
 set(REALSENSE_SRF_LIBREALSENSE_ROOT "" CACHE PATH "librealsense2 install prefix (only if CMake/pkg-config cannot find it)")
-if(REALSENSE_SRF_BUILD_DEVICE)
+if(REALSENSE_SRF_BUILD_HARDWARE)
   if(REALSENSE_SRF_LIBREALSENSE_ROOT)
     list(PREPEND CMAKE_PREFIX_PATH "${REALSENSE_SRF_LIBREALSENSE_ROOT}")
     set(ENV{PKG_CONFIG_PATH}
@@ -82,12 +82,12 @@ if(REALSENSE_SRF_BUILD_DEVICE)
     endif()
   endif()
   if(_rs2_target)
-    add_library(realsense_srf_device STATIC src/realsense_device.cpp src/realsense_link.cpp)
-    add_library(realsense_srf::device ALIAS realsense_srf_device)
-    target_link_libraries(realsense_srf_device PUBLIC realsense_srf ${_rs2_target})
+    add_library(realsense_srf_hardware STATIC src/realsense_hardware.cpp src/realsense_link.cpp)
+    add_library(realsense_srf::hardware ALIAS realsense_srf_hardware)
+    target_link_libraries(realsense_srf_hardware PUBLIC realsense_srf ${_rs2_target})
     # Executables that link the device find librealsense2 at run time without LD_LIBRARY_PATH.
     foreach(_dir IN LISTS _rs2_dirs)
-      target_link_options(realsense_srf_device INTERFACE "LINKER:-rpath,${_dir}")
+      target_link_options(realsense_srf_hardware INTERFACE "LINKER:-rpath,${_dir}")
     endforeach()
     message(STATUS "realsense_srf: device enabled (librealsense2)")
   else()
@@ -99,7 +99,7 @@ if(REALSENSE_SRF_BUILD_TESTS)
   get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
   add_executable(realsense_srf_tests tests/test_align_depth.cpp tests/test_depth_processing.cpp tests/test_depth_processor_node.cpp tests/test_point_cloud.cpp tests/test_realsense_node.cpp
-    tests/test_realsense_device.cpp src/realsense_device.cpp  # the device without librealsense: the test stands in for realsense_link.cpp
+    tests/test_realsense_hardware.cpp src/realsense_hardware.cpp  # the device without librealsense: the test stands in for realsense_link.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(realsense_srf_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests src)
   target_link_libraries(realsense_srf_tests PRIVATE realsense_srf::realsense_srf)
