@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "live_points.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
 
 class QDockWidget;
@@ -45,6 +46,7 @@ class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
   std::string pose_topic_;
   srf_viz::qt::VizHost* host_ = nullptr;
   std::shared_ptr<State> state_;
+  std::shared_ptr<LivePoints> points_;
   QDockWidget* dock_ = nullptr;
   QTimer* timer_ = nullptr;
   QLabel* status_ = nullptr;

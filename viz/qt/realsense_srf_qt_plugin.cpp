@@ -17,14 +17,12 @@
 #include <stdexcept>
 #include <tuple>
 
-#include "srf_engine/math.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "core/depth_processing_view.hpp"
 #include "srf_viz/core/i18n.hpp"
 #include "srf_viz/qt/app_overlays.hpp"
 #include "srf_viz/qt/background.hpp"
-#include "srf_viz/qt/point_cloud_view.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/translator.hpp"
@@ -60,7 +58,6 @@ struct RealSenseQtPlugin::State {
   Clock::time_point at{};
   std::optional<std::string> pose;  // <process>/pose JSON
   Clock::time_point pose_at{};
-  std::map<std::string, srf_engine::msgs::PointCloud2> clouds;  // newest color points of each App, not decoded yet
 };
 
 RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name, std::string camera_node, std::string depth_processor,
@@ -70,7 +67,8 @@ RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name, std::string camera
       camera_node_(std::move(camera_node)),
       depth_processor_(std::move(depth_processor)),
       pose_topic_(std::move(process_topic) + "/pose"),
-      state_(std::make_shared<State>()) {}
+      state_(std::make_shared<State>()),
+      points_(std::make_shared<LivePoints>()) {}
 
 void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   host_ = &host;
@@ -96,46 +94,10 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
       },
       srf_engine::QOS_DEFAULT);
 
-  // Live color points in the 3D view (same as web): of every App, each frame at its camera pose
   if (auto* overlays = host.app_overlays()) overlays->add_column(srf_viz::qt::AppOverlays::kPoints);
-  host.model().node().subscribe<srf_engine::msgs::PointCloud2>(
-      "camera/depth/color/points",
-      [state = state_](const srf_engine::msgs::PointCloud2& cloud) {
-        std::lock_guard<std::mutex> lock(state->mutex);
-        state->clouds[srf_engine::net::message_origin().name] = cloud;
-      },
-      srf_engine::QOS_SENSOR_DATA);
-  struct Cloud {
-    srf_viz::core::ColorPoints points;
-    std::string frame;
-  };
-  host.scene().add_overlay([state = state_, &host, shown = std::map<std::string, Cloud>{}](
-                               QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) mutable {
-    std::map<std::string, srf_engine::msgs::PointCloud2> fresh;
-    {
-      std::lock_guard<std::mutex> lock(state->mutex);
-      fresh.swap(state->clouds);
-    }
-    for (const auto& [app, cloud] : fresh) {
-      auto parts = srf_viz::core::decode_points(cloud);
-      shown[app] = {parts ? std::move((*parts)[0]) : srf_viz::core::ColorPoints{}, cloud.header.frame_id};
-    }
-    const auto& model = host.model();
-    const auto* overlays = host.app_overlays();
-    for (const auto& app : model.drawn_apps()) {
-      const auto found = shown.find(app);
-      if (found == shown.end() || found->second.points.count() == 0 || (overlays != nullptr && !overlays->draws(app, srf_viz::qt::AppOverlays::kPoints))) continue;
-      const srf_viz::qt::AppScope scope(app);
-      const auto camera = model.transform_in_fixed(found->second.frame);
-      const auto map = model.transform_in_fixed("map");  // none = the fixed frame is the map
-      if (!camera) continue;
-      const auto pose = map ? srf_engine::math::compose(srf_engine::math::inverse(map->transform), camera->transform) : camera->transform;
-      srf_viz::qt::draw_points(painter, [&](double x, double y, double z) {
-        const auto p = srf_engine::math::apply(pose, srf_engine::msgs::Vector3{x, y, z});
-        return at(p.x, p.y, p.z);
-      }, found->second.points, host.scene().point_scale());
-    }
-  });
+  host.add_display_tool(LivePoints::kSwitch, srf_viz::i18n::tr_later("realsense-srf.realsense.points"));
+  host.model().node().subscribe<srf_engine::msgs::PointCloud2>("camera/depth/color/points", [points = points_](const srf_engine::msgs::PointCloud2& cloud) { points->take(cloud); }, srf_engine::QOS_SENSOR_DATA);
+  host.scene().add_underlay([points = points_, &host](QPainter& painter, const QMatrix4x4& map_to_clip) { points->paint(host, painter, map_to_clip); });
 
   dock_ = new QDockWidget("RealSense", &host.window());
   dock_->setObjectName("realsenseDock");

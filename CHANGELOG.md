@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Qt: the live points of every App that is drawn, with a column in the table of Apps, as in the web (needs the srf-viz with `AppOverlays::add_column`).
+- Qt: the switch `Points` above the views, and the points are drawn as squares that hide what is behind them, all of them (were 30,000 at most), as in the web. Needs the srf-viz with `SceneCanvas`.
 - Qt: the points follow the slider "point size" of the 3D view (srf-viz).
 - `RealSenseNode` is a `LifecycleNode` (srf-engine): active with the first frame, inactive while the camera is away or sends nothing, and it can be switched off with `realsense/change_state`. It starts by itself as before. The color and depth topics now name the node as their publisher.
 - The sensor is a `srf_engine::device::Sensor` and registers with `context.devices()` (was `context.sensors()`).

@@ -14,7 +14,7 @@ if(TARGET srf_viz::core AND NOT TARGET realsense_srf_viz_core)
 endif()
 
 if(TARGET srf_viz::qt AND TARGET realsense_srf_viz_core AND NOT TARGET realsense_srf_viz_qt)
-  add_library(realsense_srf_viz_qt STATIC qt/realsense_srf_qt_plugin.cpp)
+  add_library(realsense_srf_viz_qt STATIC qt/live_points.cpp qt/realsense_srf_qt_plugin.cpp)
   add_library(realsense_srf::viz_qt ALIAS realsense_srf_viz_qt)
   set_target_properties(realsense_srf_viz_qt PROPERTIES AUTOMOC ON)
   target_include_directories(realsense_srf_viz_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qt)
