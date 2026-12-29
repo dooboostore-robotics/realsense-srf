@@ -2,6 +2,7 @@
 // camera.ts hands over the pictures and receives only what is wanted here (changed). Put in another place of the page it draws its last pictures again
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, eventContextmenu, eventDblclick, eventPointerdown, eventPointermove, eventPointerup, eventWheel, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
+import { drawDepth } from 'srf-viz/util';
 
 export type Image = SrfViz.Messages[17];
 export type Cloud = SrfViz.Messages[21];
@@ -30,17 +31,6 @@ export interface RealSenseCameraSet extends HTMLElement {
   /** once a second: the rates and the state */
   tick(): void;
 }
-
-// 0.2 m (blue) … 3.0 m (red), 256 colors
-const DEPTH_LUT = new Uint8Array(256 * 3);
-for (let i = 0; i < 256; ++i) {
-  const t = i / 255;
-  const clamp = (v: number) => Math.max(0, Math.min(1, v));
-  DEPTH_LUT[i * 3] = Math.round(clamp(1.5 - Math.abs(4 * t - 3)) * 255);
-  DEPTH_LUT[i * 3 + 1] = Math.round(clamp(1.5 - Math.abs(4 * t - 2)) * 255);
-  DEPTH_LUT[i * 3 + 2] = Math.round(clamp(1.5 - Math.abs(4 * t - 1)) * 255);
-}
-
 
 const HOME = 0.6;  // m
 const fpsText = (v: number) => (v > 0 ? `${v} fps` : '-');
@@ -247,26 +237,9 @@ export default (w: Window) => {
 
     private drawDepth(message: Image) {
       if (!this.firstElementChild) return;
-      const { width, height, data, encoding } = message;
-      if (data && encoding === '16UC1;zlib') {  // depth is zlib-compressed on the wire (srf topic_codec)
-        new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
-          .then((raw) => this.drawDepth({ ...message, encoding: '16UC1', data: new Uint8Array(raw) }))
-          .catch(() => { say(this.info('depth'), t('realsense-srf.realsense_camera.cannot_unpack_the_depth')); });
-        return;
-      }
-      if (!data || encoding !== '16UC1') return void say(this.info('depth'), t('realsense-srf.realsense_camera.cannot_show', encoding));
-      const context = this.context('depth', width, height), image = context.createImageData(width, height);
-      for (let i = 0; i < width * height; ++i) {
-        const out = i * 4;
-        image.data[out + 3] = 255;
-        if (this.particles && (((i % width) & 1) !== 0 || (((i / width) | 0) & 1) !== 0)) continue;  // 2x2 sample = particle
-        const mm = data[i * 2] | (data[i * 2 + 1] << 8);
-        if (mm === 0) continue;  // no return = black
-        const c = Math.round(Math.max(0, Math.min(1, (mm / 1000 - 0.2) / 2.8)) * 255) * 3;
-        image.data[out] = DEPTH_LUT[c], image.data[out + 1] = DEPTH_LUT[c + 1], image.data[out + 2] = DEPTH_LUT[c + 2];
-      }
-      context.putImageData(image, 0, 0);
-      this.size('depth', width, height, data.length);
+      const { width, height, encoding } = message;
+      drawDepth(this.canvas('depth'), message, this.particles).then(() => this.size('depth', width, height, width * height * 2))
+        .catch(() => { say(this.info('depth'), encoding === '16UC1;zlib' ? t('realsense-srf.realsense_camera.cannot_unpack_the_depth') : t('realsense-srf.realsense_camera.cannot_show', encoding)); });
     }
 
     private parseCloud(message: Cloud) {
