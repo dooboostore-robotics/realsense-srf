@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <tuple>
 
+#include "camera_tab.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "core/depth_processing_view.hpp"
@@ -66,7 +67,8 @@ RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name, std::string camera
       status_name_(std::move(status_name)),
       camera_node_(std::move(camera_node)),
       depth_processor_(std::move(depth_processor)),
-      pose_topic_(std::move(process_topic) + "/pose"),
+      process_topic_(std::move(process_topic)),
+      pose_topic_(process_topic_ + "/pose"),
       state_(std::make_shared<State>()),
       points_(std::make_shared<LivePoints>()) {}
 
@@ -168,6 +170,10 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
   grid->setRowStretch(grid->rowCount(), 1);
   dock_->setWidget(panel);
   host.add_dock(dock_, Qt::RightDockWidgetArea);
+  CameraTopics topics;
+  topics.process = process_topic_;
+  tab_ = new CameraTab(host.model(), status_name_, topics);
+  host.add_tab(tab_, srf_viz::i18n::english("realsense-srf.common.realsense_camera"));
 
   timer_ = new QTimer(dock_);
   QObject::connect(timer_, &QTimer::timeout, dock_, [this] { refresh(); });
@@ -177,6 +183,7 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
 
 void RealSenseQtPlugin::shutdown() {
   if (timer_ != nullptr) timer_->stop();
+  if (tab_ != nullptr) tab_->stop();
 }
 
 void RealSenseQtPlugin::toggle(const char* key, const char* parameter) {

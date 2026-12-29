@@ -17,10 +17,12 @@ class QWidget;
 
 namespace realsense_srf::viz {
 
+class CameraTab;
+
 // RealSense dock for the Qt viewer: the camera's diagnostics status (RealSenseSensor) — level, message,
 // color/depth fps and frame age — and color · depth · point cloud on/off buttons (RealSenseNode parameters
 // enable_color · enable_depth · pointcloud on camera_node; the state comes back in the same status).
-// Works from a remote viewer. status_name is the DiagnosticStatus name the sensor publishes ("RealSense D435").
+// And the tab "RealSense Camera" (camera_tab.hpp). Works from a remote viewer. status_name is the DiagnosticStatus name the sensor publishes ("RealSense D435").
 // When a DepthProcessorNode (depth_processor) runs, a "Depth processing" section shows one on/off button per step (its parameters)
 // and this frame's floor correction / filled pixels from <process_topic>/pose — hidden until that topic arrives (same as web).
 class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
@@ -43,10 +45,12 @@ class RealSenseQtPlugin final : public srf_viz::qt::VizPlugin {
   std::string status_name_;
   std::string camera_node_;
   std::string depth_processor_;
+  std::string process_topic_;
   std::string pose_topic_;
   srf_viz::qt::VizHost* host_ = nullptr;
   std::shared_ptr<State> state_;
   std::shared_ptr<LivePoints> points_;
+  CameraTab* tab_ = nullptr;
   QDockWidget* dock_ = nullptr;
   QTimer* timer_ = nullptr;
   QLabel* status_ = nullptr;

@@ -321,13 +321,15 @@ Executables that link `realsense_srf::hardware` get an rpath to librealsense2, s
 
 Optional panels for the [srf-viz](https://github.com/dooboostore-robotics/srf-viz) viewers — Qt, terminal and web — showing the camera's `diagnostics` status (from `RealSenseSensor`): level and message, **color / depth fps and frame age**, frame counts, serial, firmware and topics. "no data" when nothing arrived for 3 s. They only use topics and the nodes' parameter services, never the device, so they work from a viewer on another machine.
 
+The web and Qt viewers have a tab **RealSense camera**: color, depth and point cloud of every chosen App side by side, each with its own on and off. Pictures are received only while the tab is open.
+
 The Qt panel also has buttons that turn color, depth and the point cloud on and off. When a `DepthProcessorNode` runs, the Qt and web panels also show its steps with an on/off toggle each (through the node's parameters) and this frame's floor correction and filled pixels (`<output_topic>/pose`, which the plugin forwards).
 
 The web plugin also adds a **RealSense Camera** tab: color, depth (the processed one when a `DepthProcessorNode` runs) and the colored point cloud (orbit, pan, zoom) with fps. A topic the browser has turned off shows "off — click to turn on"; clicking subscribes again.
 
 | Viewer | Library (`viz/`) | Register in the viewer's main | Plugin id |
 |---|---|---|---|
-| Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
+| Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense" and tab "RealSense camera") |
 | Terminal | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (main menu → "RealSense Camera" screen) |
 | Web | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (tab "RealSense Camera", panel "RealSense") |
 

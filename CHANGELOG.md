@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Qt: the tab "RealSense camera", as in the web: color, depth and point cloud of every chosen App, each with its own on and off, received only while the tab is open.
+
 ### Changed
 
 - Qt: the live points of every App that is drawn, with a column in the table of Apps, as in the web (needs the srf-viz with `AppOverlays::add_column`).

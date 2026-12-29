@@ -6,7 +6,7 @@
 # core/  — Qt · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (realsense_srf::viz_core)
 # qt/    — Qt 패널 (realsense_srf::viz_qt)   web/ — 웹 패널 (realsense_srf::viz_web)   tui/ — 터미널 화면 (realsense_srf::viz_tui)   tests/ — 시험
 if(TARGET srf_viz::core AND NOT TARGET realsense_srf_viz_core)
-  add_library(realsense_srf_viz_core STATIC core/realsense_report.cpp)
+  add_library(realsense_srf_viz_core STATIC core/camera_inbox.cpp core/realsense_report.cpp)
   add_library(realsense_srf::viz_core ALIAS realsense_srf_viz_core)
   target_include_directories(realsense_srf_viz_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(realsense_srf_viz_core PUBLIC srf_viz::core)
@@ -14,7 +14,8 @@ if(TARGET srf_viz::core AND NOT TARGET realsense_srf_viz_core)
 endif()
 
 if(TARGET srf_viz::qt AND TARGET realsense_srf_viz_core AND NOT TARGET realsense_srf_viz_qt)
-  add_library(realsense_srf_viz_qt STATIC qt/live_points.cpp qt/realsense_srf_qt_plugin.cpp)
+  add_library(realsense_srf_viz_qt STATIC qt/camera_pane.cpp qt/camera_set.cpp qt/camera_tab.cpp
+    qt/live_points.cpp qt/orbit_cloud_view.cpp qt/picture_view.cpp qt/realsense_srf_qt_plugin.cpp)
   add_library(realsense_srf::viz_qt ALIAS realsense_srf_viz_qt)
   set_target_properties(realsense_srf_viz_qt PROPERTIES AUTOMOC ON)
   target_include_directories(realsense_srf_viz_qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/qt)

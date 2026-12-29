@@ -321,13 +321,15 @@ USB 2 포트나 케이블이면 메시지 끝에 `USB 2: depth may not arrive, u
 
 [srf-viz](https://github.com/dooboostore-robotics/srf-viz) 뷰어(Qt, 터미널, 웹)용 선택 패널로, `RealSenseSensor` 가 내는 카메라의 `diagnostics` 상태를 보여 준다: 레벨과 메시지, **color / depth fps 와 프레임 경과 시간**, 프레임 수, 시리얼 번호, 펌웨어, 토픽. 3초 동안 아무것도 오지 않으면 "no data" 로 표시한다. 패널은 토픽과 노드의 파라미터 서비스만 쓰고 장치에는 손대지 않으므로, 다른 머신의 뷰어에서도 동작한다.
 
+웹과 Qt 뷰어에는 **RealSense 카메라** 탭이 있다: 고른 App 마다 색, 깊이, 점 구름을 나란히 보이고 저마다 끄고 켠다. 영상은 탭이 열려 있을 때만 받는다.
+
 Qt 패널에는 color, depth, point cloud 를 켜고 끄는 버튼도 있다. `DepthProcessorNode` 가 돌고 있으면, Qt 와 웹 패널은 각 단계를 켜고 끄는 토글 (노드의 파라미터를 통해) 과 이번 프레임의 바닥 보정량, 메운 픽셀 수 (`<output_topic>/pose`, 플러그인이 전달함) 도 보여 준다.
 
 웹 플러그인은 **RealSense Camera** 탭도 더한다: color, depth (`DepthProcessorNode` 가 있으면 처리된 것), 색 입힌 point cloud (회전 · 이동 · 확대) 와 fps. 브라우저가 꺼 둔 토픽은 "off — click to turn on" 으로 표시되고, 누르면 다시 구독한다.
 
 | 뷰어 | 라이브러리 (`viz/`) | 뷰어 main 에서 등록 | Plugin id |
 |---|---|---|---|
-| Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense") |
+| Qt | `realsense_srf::viz_qt` (`viz/qt/realsense_srf_qt_plugin.hpp`) | `realsense_srf::viz::register_qt_plugin(registry);` | `realsense` (dock "RealSense", 탭 "RealSense 카메라") |
 | 터미널 | `realsense_srf::viz_tui` (`viz/tui/realsense_plugin.hpp`) | `registry.add("realsense", [] { return std::make_unique<realsense_srf::viz::RealSenseTuiPlugin>(); });` | `realsense` (메인 메뉴 → "RealSense Camera" 화면) |
 | 웹 | `realsense_srf::viz_web` (`viz/web/realsense_srf_web_plugin.hpp`) | `realsense_srf::viz::register_web_plugin(registry);` | `realsense` (tab "RealSense Camera", panel "RealSense") |
 

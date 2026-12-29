@@ -2,6 +2,7 @@
 #include <chrono>
 #include <thread>
 
+#include "core/camera_inbox.hpp"
 #include "tui/realsense_plugin.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
@@ -12,6 +13,24 @@
 
 using namespace std::chrono_literals;
 namespace msgs = srf_engine::msgs;
+
+SRF_TEST(camera_inbox_keeps_the_newest_of_every_app_and_prefers_processed_depth) {
+  using namespace realsense_srf::viz;
+  CameraInbox inbox;
+  msgs::Image raw, processed;
+  raw.width = 1, processed.width = 2;
+  inbox.depth("a", raw, false);
+  CHECK(inbox.take("a").depth->width == 1);
+  inbox.depth("a", processed, true);
+  inbox.depth("a", raw, false);  // the raw one of the same moment
+  inbox.depth("b", raw, false);  // another App has no processed one
+  inbox.color("b", raw), inbox.color("b", processed);
+  const auto a = inbox.take("a"), b = inbox.take("b");
+  CHECK(a.depth->width == 2 && a.aligned && a.count[1] == 1);
+  CHECK(b.depth->width == 1 && !b.aligned && b.color->width == 2 && b.count[0] == 2);
+  CHECK(!inbox.take("b").color && !inbox.take("nobody").color);
+  CHECK(inbox.senders() == std::vector<std::string>({"a", "b"}));
+}
 
 SRF_TEST(realsense_screen_shows_device_values) {
   srf_engine::Context context;
