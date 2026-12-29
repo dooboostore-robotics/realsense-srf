@@ -1,5 +1,5 @@
 import { t } from 'srf-viz/i18n';
-import defineRealSenseCamera, { type RealSenseBaseHardware } from './RealSenseBaseHardware.ts';
+import defineRealSenseCamera, { type RealSenseCamera } from './RealSenseCamera.ts';
 import defineRealSenseCameraSet, { STREAMS, type Cloud, type Image, type RealSenseCameraSet, type Stream } from './RealSenseCameraSet.ts';
 
 // RealSense camera view (the "RealSense Camera" tab): color, depth and the colored point cloud of RealSenseNode.
@@ -29,7 +29,7 @@ export function initCamera(host: CameraHost, topics: { title: string; color: str
 
   const view = host.addView({ id: 'camera', title: t('realsense-srf.common.realsense_camera'), apps: 'none' });  // 보일 App = 헤더 대상
   const visible = () => view.panel.classList.contains('active');
-  const tab = document.createElement(defineRealSenseCamera(window)) as RealSenseBaseHardware;
+  const tab = document.createElement(defineRealSenseCamera(window)) as RealSenseCamera;
   let particles = true;
   tab.heading = topics.title;
   tab.particles = (on) => { particles = on; for (const { set } of camSets.values()) set.particles = on; };
