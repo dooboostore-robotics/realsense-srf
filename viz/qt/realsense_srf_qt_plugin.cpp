@@ -104,7 +104,7 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
         state->cloud = cloud;
       },
       srf_engine::QOS_SENSOR_DATA);
-  host.scene().add_overlay([state = state_, model = &host.model(), points = srf_viz::core::ColorPoints{}, frame = std::string{}](
+  host.scene().add_overlay([state = state_, model = &host.model(), &scene = host.scene(), points = srf_viz::core::ColorPoints{}, frame = std::string{}](
                                QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at) mutable {
     std::optional<srf_engine::msgs::PointCloud2> cloud;
     {
@@ -124,7 +124,7 @@ void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
     srf_viz::qt::draw_points(painter, [&](double x, double y, double z) {
       const auto p = srf_engine::math::apply(pose, srf_engine::msgs::Vector3{x, y, z});
       return at(p.x, p.y, p.z);
-    }, points);
+    }, points, scene.point_scale());
   });
 
   dock_ = new QDockWidget("RealSense", &host.window());
