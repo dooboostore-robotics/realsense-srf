@@ -5,7 +5,6 @@
 #include <string>
 
 #include "srf_engine/context.hpp"
-#include "srf_engine/parameter.hpp"
 #include "srf_engine/device/sensor.hpp"
 
 namespace realsense_srf {
