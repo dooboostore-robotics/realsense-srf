@@ -368,7 +368,7 @@ SRF_TEST(realsense_device_tells_the_loss_before_a_slow_close) {
   CHECK_EQ(0, port.busy);
 }
 
-SRF_TEST(realsense_device_survives_an_app_that_restarts_it) {  // as tests/rgbd-slam/real does: stop() and start() while there are no frames
+SRF_TEST(realsense_device_survives_an_app_that_restarts_it) {  // as examples/rgbd-slam/real does: stop() and start() while there are no frames
   Port port;
   port.plug("a");
   RealSenseHardware device;
