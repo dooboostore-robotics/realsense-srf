@@ -5,10 +5,10 @@ export type Cloud = SrfViz.Messages[21];
 export interface RealSenseNames { status: string; camera: string; processor: string; color: string; depth: string; process: string; points: string }
 
 export type RealSenseHost = {
-  onTopic(name: 'diagnostics', callback: (message: SrfViz.Messages[10]) => void): () => void;
-  onTopic(name: `${string}/pose`, callback: (message: SrfViz.Messages[2]) => void): () => void;
-  onTopic(name: string, callback: (cloud: Cloud, origin: string) => void, options: { kind: 21; qos: string; allOrigins: true }): () => void;
-  onTopic(name: string, callback: (image: Image, origin: string) => void, options: { allOrigins: true }): () => void;
+  subscribe(name: 'diagnostics', callback: (message: SrfViz.Messages[10]) => void): () => void;
+  subscribe(name: `${string}/pose`, callback: (message: SrfViz.Messages[2]) => void): () => void;
+  subscribe(name: string, callback: (cloud: Cloud, origin: string) => void, options: { kind: 21; qos: string; allOrigins: true }): () => void;
+  subscribe(name: string, callback: (image: Image, origin: string) => void, options: { allOrigins: true }): () => void;
   latest(name: string): Cloud | undefined;
-  rpc(method: 'params/set', params: { node: string; parameters: Record<string, unknown> }): Promise<{ results?: SrfViz.ParameterResult[] }>;
+  callService(name: 'params/set', request: { node: string; parameters: Record<string, unknown> }): Promise<{ results?: SrfViz.ParameterResult[] }>;
 } & SrfViz.Host;

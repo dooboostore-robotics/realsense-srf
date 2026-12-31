@@ -11,7 +11,7 @@ export class DepthProcessor {
 
   constructor(host: RealSenseHost, topic: `${string}/pose`, heard: () => void) {
     host.registerTopic({ name: topic, kind: 2, qos: 'default', source: 'RealSense' }).catch(() => {});
-    host.onTopic(topic, ({ data }) => {
+    host.subscribe(topic, ({ data }) => {
       try { this.pose = JSON.parse(data); } catch { return; }
       this.at = performance.now();
       heard();

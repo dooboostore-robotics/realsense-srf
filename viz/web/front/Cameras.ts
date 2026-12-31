@@ -31,7 +31,7 @@ export class Cameras implements CameraTab {
   constructor(private readonly host: RealSenseHost, { status, color, depth, process, points }: RealSenseNames) {
     const { window } = host;
     this.topics = { color: [color], depth: [depth, process], points: [points] };
-    // Topics the robot already announces are not subscribed by onTopic alone — register them explicitly
+    // Topics the robot already announces are not subscribed by subscribe alone — register them explicitly
     for (const name of [color, depth, process]) host.registerTopic({ name, kind: KIND_IMAGE, qos: 'sensor', source: 'RealSense' }).catch(() => {});
     host.registerTopic({ name: points, kind: KIND_POINT_CLOUD, qos: 'sensor', source: 'RealSense' }).catch(() => {});
     this.element = Object.assign(window.document.createElement(defineRealSenseCamera(window)) as RealSenseCamera, {
@@ -39,10 +39,10 @@ export class Cameras implements CameraTab {
       particles: (on: boolean) => { this.particles = on; for (const { set } of this.cameras.values()) set.particles = on; },
     });
     host.targetChanges.subscribe(() => this.arrange());  // 헤더에서 대상 · ★ 을 바꾸면 따라간다
-    host.onTopic(color, this.route((set, image: Image) => set.color(image)), { allOrigins: true });
-    host.onTopic(depth, this.route((set, image: Image) => set.depth(image, false)), { allOrigins: true });
-    host.onTopic(process, this.route((set, image: Image) => set.depth(image, true)), { allOrigins: true });
-    host.onTopic(points, this.route((set, cloud: Cloud) => set.points(cloud)), { kind: KIND_POINT_CLOUD, qos: 'sensor', allOrigins: true });
+    host.subscribe(color, this.route((set, image: Image) => set.color(image)), { allOrigins: true });
+    host.subscribe(depth, this.route((set, image: Image) => set.depth(image, false)), { allOrigins: true });
+    host.subscribe(process, this.route((set, image: Image) => set.depth(image, true)), { allOrigins: true });
+    host.subscribe(points, this.route((set, cloud: Cloud) => set.points(cloud)), { kind: KIND_POINT_CLOUD, qos: 'sensor', allOrigins: true });
     this.arrange();
   }
 
@@ -67,7 +67,7 @@ export class Cameras implements CameraTab {
       const on = [...this.cameras.values()].some(({ receiving }) => receiving[stream]), was = this.anybody[stream];
       this.anybody[stream] = on;
       if (on || was === false) continue;  // 켜기는 App 단위 subscribe 가 이미 했다
-      for (const name of this.topics[stream]) this.host.rpc('topic/unsubscribe', { name }).catch(() => {});
+      for (const name of this.topics[stream]) this.host.callService('topic/unsubscribe', { name }).catch(() => {});
     }
   }
 

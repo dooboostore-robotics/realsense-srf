@@ -56,7 +56,7 @@ export class RealSensePlugin implements SrfViz.PluginDefinition {
   }
 
   private async set(node: string, parameter: string, next: boolean, label: SrfViz.Said) {
-    const { results } = await this.host.rpc('params/set', { node, parameters: { [parameter]: next } })
+    const { results } = await this.host.callService('params/set', { node, parameters: { [parameter]: next } })
       .catch((error: Error) => ({ results: [{ successful: false, reason: error.message }] }));
     const result: Partial<SrfViz.ParameterResult> = results?.[0] ?? {};
     this.host.toast(t((tr) => `${tr(label)}: ${result.successful ? next ? tr('realsense-srf.realsense.on') : tr('realsense-srf.realsense.off') : result.reason || tr('realsense-srf.realsense.failed')}`));

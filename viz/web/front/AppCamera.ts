@@ -45,7 +45,7 @@ export class AppCamera {
       const on = tab.visible() && set.on && set.streams[stream];
       if (this.receiving[stream] === on) continue;
       this.receiving[stream] = on;
-      for (const name of tab.topics[stream]) this.host.rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name, app }).catch(() => {});
+      for (const name of tab.topics[stream]) this.host.callService(on ? 'topic/subscribe' : 'topic/unsubscribe', { name, app }).catch(() => {});
     }
     tab.received();
   }
