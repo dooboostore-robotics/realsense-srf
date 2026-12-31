@@ -1,5 +1,5 @@
-// <srf-realsense>: what the camera node says about itself, its streams on and off, and the steps of the depth processor while one runs.
-// index.ts hands the values over. It only says which button was pressed
+// <realsense-srf-panel>: what the camera node says about itself, its streams on and off, and the steps of the depth processor while one runs.
+// RealSensePlugin.ts hands the values over. It only says which button was pressed
 import { elementDefine, eventClickDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import { setLevel } from 'srf-viz/util';
@@ -38,7 +38,7 @@ export interface RealSense extends HTMLElement {
 const LEVELS = ['ok', 'warn', 'bad'];
 
 export default (w: Window) => {
-  const tagName = 'srf-realsense';
+  const tagName = 'realsense-srf-panel';
   if (w.customElements.get(tagName)) return tagName;
 
   @elementDefine(tagName, { window: w })
@@ -58,8 +58,8 @@ export default (w: Window) => {
       const buttons = (kind: string, labels: SrfViz.Said[]) => `<div class="btn-row">${labels.map((label, i) => `<button type="button" data-${kind}="${i}">${label}</button>`).join('')}</div>`;
       return `
         <style>
-          srf-realsense { display: contents; }
-          srf-realsense :is([data-value=color], [data-value=depth]) { font-weight: 600; }
+          realsense-srf-panel { display: contents; }
+          realsense-srf-panel :is([data-value=color], [data-value=depth]) { font-weight: 600; }
         </style>
         ${row('status', t('realsense-srf.realsense.status'))}
         ${row('color', t('realsense-srf.common.color'))}

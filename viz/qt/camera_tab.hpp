@@ -22,7 +22,7 @@ namespace realsense_srf::viz {
 
 class CameraSet;
 
-// The tab "RealSense Camera" (web <srf-realsense-camera>): one CameraSet for each chosen App, the reference first.
+// The tab "RealSense Camera" (web <realsense-srf-camera>): one CameraSet for each chosen App, the reference first.
 // Pictures are heavy on Wi-Fi: they are received only while the tab is to be seen, and only what a box asks for
 class CameraTab final : public QWidget {
  public:

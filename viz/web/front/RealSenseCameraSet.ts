@@ -1,11 +1,10 @@
-// <srf-realsense-camera-set>: the camera of one App: color, depth and point cloud side by side, each with its own on and off.
-// camera.ts hands over the pictures and receives only what is wanted here (changed). Put in another place of the page it draws its last pictures again
+// <realsense-srf-camera-set>: the camera of one App: color, depth and point cloud side by side, each with its own on and off.
+// Cameras.ts hands over the pictures and receives only what is wanted here (changed). Put in another place of the page it draws its last pictures again
 import { elementDefine, eventChangeDelegateLight, eventClickDelegateLight, eventContextmenu, eventDblclick, eventPointerdown, eventPointermove, eventPointerup, eventWheel, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import { drawDepth } from 'srf-viz/util';
+import type { Cloud, Image } from './RealSenseHost.ts';
 
-export type Image = SrfViz.Messages[17];
-export type Cloud = SrfViz.Messages[21];
 export type Stream = 'color' | 'depth' | 'points';
 export const STREAMS: readonly Stream[] = ['color', 'depth', 'points'];
 
@@ -19,7 +18,7 @@ export interface RealSenseCameraSet extends HTMLElement {
   streams: Record<Stream, boolean>;
   /** a box was clicked: on or streams is new */
   changed(which: 'on' | Stream): void;
-  /** can the tab be seen? Pictures are not drawn otherwise, only counted */
+  /** can the tab be seen? Pictures are neither drawn nor counted otherwise, only the last is kept */
   visible(): boolean;
   /** draws every other depth pixel */
   particles: boolean;
@@ -36,7 +35,7 @@ const HOME = 0.6;  // m
 const fpsText = (v: number) => (v > 0 ? `${v} fps` : '-');
 
 export default (w: Window) => {
-  const tagName = 'srf-realsense-camera-set';
+  const tagName = 'realsense-srf-camera-set';
   if (w.customElements.get(tagName)) return tagName;
 
   @elementDefine(tagName, { window: w })
@@ -52,6 +51,7 @@ export default (w: Window) => {
     private at = { color: 0, depth: 0, aligned: 0 };
     private last: { color?: Image; depth?: Image; points?: Cloud } = {};
     private aligned = false;  // the legend of the depth
+    private due = false;  // tick() came before the element stood on the page
     private decoding = false;
     // point cloud: points in the depth optical frame (x right · y down · z forward), orbited by a virtual camera
     private orbit = { yaw: 0, pitch: 0, distance: HOME, center: [0, 0, HOME] };
@@ -74,9 +74,9 @@ export default (w: Window) => {
       };
       return `
         <style>
-          srf-realsense-camera-set { display: flex; flex-direction: column; min-height: 320px; flex: 1; border-bottom: 1px solid #263041; }
-          srf-realsense-camera-set.folded { min-height: 0; flex: none; }
-          srf-realsense-camera-set.folded :is(.rs-camera-grid, .rate) { display: none; }
+          realsense-srf-camera-set { display: flex; flex-direction: column; min-height: 320px; flex: 1; border-bottom: 1px solid #263041; }
+          realsense-srf-camera-set.folded { min-height: 0; flex: none; }
+          realsense-srf-camera-set.folded :is(.rs-camera-grid, .rate) { display: none; }
           .rs-camera-set-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px 0; color: #e8eef8; font-size: 12px; font-weight: 600; }
           .rs-camera-set-head .stat { font-weight: 400; color: #8e9bb0; }
           .rs-camera-set-head label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
@@ -119,6 +119,7 @@ export default (w: Window) => {
       this.showLegend();
       this.fold();
       this.redraw();
+      if (this.due) this.tick();
     }
 
     private pane(stream: Stream) { return this.querySelector<HTMLElement>(`[data-pane=${stream}]`)!; }
@@ -148,7 +149,7 @@ export default (w: Window) => {
 
     color(message: Image) {
       if (!this.on) return;
-      this.frames.color += 1;
+      if (this.visible()) this.frames.color += 1;
       this.at.color = performance.now();
       this.last.color = message;
       if (this.visible()) this.drawColor(message);
@@ -160,7 +161,7 @@ export default (w: Window) => {
       else if (performance.now() - this.at.aligned < 1000) return;  // while processed depth arrives the raw one is neither drawn nor counted
       this.aligned = aligned;
       if (this.firstElementChild) this.showLegend();
-      this.frames.depth += 1;
+      if (this.visible()) this.frames.depth += 1;
       this.at.depth = performance.now();
       this.last.depth = message;
       if (this.visible()) this.drawDepth(message);
@@ -168,7 +169,7 @@ export default (w: Window) => {
 
     points(message: Cloud) {
       if (!this.on) return;
-      this.frames.points += 1;
+      if (this.visible()) this.frames.points += 1;
       this.last.points = message;
       if (this.visible() && !this.dragging && this.parseCloud(message)) this.drawCloud();
     }
@@ -183,7 +184,8 @@ export default (w: Window) => {
 
     tick() {
       const { frames, at } = this;
-      if (!this.firstElementChild) return;
+      this.due = !this.firstElementChild;
+      if (this.due) return;
       say(this.querySelector<HTMLElement>('.rate')!, t('realsense-srf.realsense_camera.color_depth_points', fpsText(frames.color), fpsText(frames.depth), fpsText(frames.points)));
       this.frames = { color: 0, depth: 0, points: 0 };
       const link = this.querySelector<HTMLElement>('.link')!;

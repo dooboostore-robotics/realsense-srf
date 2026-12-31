@@ -1,4 +1,4 @@
-// <srf-realsense-camera>: the tab: whose camera it is at the top, below it one <srf-realsense-camera-set> per App. camera.ts says which
+// <realsense-srf-camera>: the tab: whose camera it is at the top, below it one <realsense-srf-camera-set> per App. Cameras.ts says which
 import { elementDefine, eventChangeDelegateLight, onConnectedAfter, onConnectedBody } from '@dooboostore/simple-web-component';
 import { say, t } from 'srf-viz/i18n';
 import type { RealSenseCameraSet } from './RealSenseCameraSet.ts';
@@ -15,7 +15,7 @@ export interface RealSenseCamera extends HTMLElement {
 }
 
 export default (w: Window) => {
-  const tagName = 'srf-realsense-camera';
+  const tagName = 'realsense-srf-camera';
   if (w.customElements.get(tagName)) return tagName;
 
   @elementDefine(tagName, { window: w })
@@ -32,7 +32,7 @@ export default (w: Window) => {
     render() {
       return `
         <style>
-          srf-realsense-camera { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; background: #0b0f15; min-height: 0; }
+          realsense-srf-camera { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; background: #0b0f15; min-height: 0; }
           .rs-camera-toolbar { display: flex; align-items: center; gap: 16px; padding: 8px 12px; border-bottom: 1px solid #263041; background: #121821; color: #cdd6e4; font-size: 12px; flex: none; }
           .rs-camera-toolbar .title { font-weight: 600; color: #e8eef8; }
           .rs-camera-toolbar .stat { color: #8e9bb0; white-space: nowrap; }

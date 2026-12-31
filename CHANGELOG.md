@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Web: the panel, the tab and the live points are classes, one a file, given as `export default` (`SrfViz.PluginDefinition` of srf-viz); the names of the elements start with `realsense-srf-`. They look and work as before.
 - Qt: the live points of every App that is drawn, with a column in the table of Apps, as in the web (needs the srf-viz with `AppOverlays::add_column`).
 - Qt: the switch `Points` above the views, and the points are drawn as squares that hide what is behind them, all of them (were 30,000 at most), as in the web. Needs the srf-viz with `SceneCanvas`.
 - Qt: the points follow the slider "point size" of the 3D view (srf-viz).

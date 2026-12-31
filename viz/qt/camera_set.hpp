@@ -19,7 +19,7 @@ class CameraPane;
 class OrbitCloudView;
 class PictureView;
 
-// The camera of one App: color, depth and point cloud side by side, each with its own on and off (web <srf-realsense-camera-set>).
+// The camera of one App: color, depth and point cloud side by side, each with its own on and off (web <realsense-srf-camera-set>).
 // What is off is remembered by the name of the App
 class CameraSet final : public QWidget {
   Q_OBJECT
