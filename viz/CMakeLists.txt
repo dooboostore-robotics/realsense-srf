@@ -5,6 +5,8 @@
 #
 # core/  — Qt · 터미널이 같이 쓰는 화면과 상관없는 모델 · 글 규칙 (realsense_srf::viz_core)
 # qt/    — Qt 패널 (realsense_srf::viz_qt)   web/ — 웹 패널 (realsense_srf::viz_web)   tui/ — 터미널 화면 (realsense_srf::viz_tui)   tests/ — 시험
+add_compile_definitions(REALSENSE_SRF_LANG="${CMAKE_CURRENT_SOURCE_DIR}/../configs/lang")  # the texts: a plugin gives this folder to host.add_lang
+
 if(TARGET srf_viz::core AND NOT TARGET realsense_srf_viz_core)
   add_library(realsense_srf_viz_core STATIC core/camera_inbox.cpp core/realsense_report.cpp)
   add_library(realsense_srf::viz_core ALIAS realsense_srf_viz_core)
@@ -45,5 +47,3 @@ if(TARGET srf_viz::tui AND TARGET realsense_srf_viz_core AND NOT TARGET realsens
     add_test(NAME realsense_srf_viz_tests COMMAND realsense_srf_viz_tests)
   endif()
 endif()
-
-srf_engine_translations(realsense_srf_viz_core realsense_srf_viz_qt realsense_srf_viz_web)  # ../artifacts/lang

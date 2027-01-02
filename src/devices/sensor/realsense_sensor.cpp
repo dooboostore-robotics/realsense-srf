@@ -1,11 +1,11 @@
-#include "realsense_srf/realsense_sensor.hpp"
+#include "realsense_srf/devices/sensor/realsense_sensor.hpp"
 
 #include <cstdio>
 #include <cstring>
 #include <utility>
 #include <vector>
 
-#include "realsense_srf/realsense_base_hardware.hpp"
+#include "realsense_srf/hardware/realsense_base_hardware.hpp"
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/qos.hpp"
 

@@ -12,7 +12,7 @@
 
 #include "realsense_srf/align_depth.hpp"
 #include "realsense_srf/point_cloud.hpp"
-#include "realsense_srf/simulator/simulated_realsense_hardware.hpp"
+#include "realsense_srf/simulator/hardware/simulated_realsense_hardware.hpp"
 #include "test_framework.hpp"
 
 namespace srender = srf_simulator::render;

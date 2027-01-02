@@ -23,7 +23,7 @@ flowchart LR
 
 | 부분 | 코드 | 하는 일 |
 |---|---|---|
-| 링크 | `src/realsense_link.hpp` · `.cpp` | librealsense 에 시키는 일 전부: 목록, 열기, 읽기. 화소를 솎고 JPEG 로 바꾼다. 시험은 여기에 가짜 카메라를 끼운다 |
+| 링크 | `src/hardware/realsense_link.hpp` · `.cpp` | librealsense 에 시키는 일 전부: 목록, 열기, 읽기. 화소를 솎고 JPEG 로 바꾼다. 시험은 여기에 가짜 카메라를 끼운다 |
 | 장치 | `RealSenseHardware` | 카메라를 찾아 열고 읽는다. 스트림마다 가장 새 프레임을 갖고 있고, 놓치면 다시 연다 |
 | 인터페이스 | `RealSenseBaseHardware` | 센서가 말을 거는 상대. `realsense_srf::simulator::SimulatedRealSenseHardware` 도 이것을 구현한다 |
 | 센서 | `RealSenseSensor` | 새 프레임을 가져와 내고, fps 를 세고, 1 초에 한 번 `diagnostics` 를 낸다 |

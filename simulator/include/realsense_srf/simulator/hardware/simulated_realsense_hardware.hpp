@@ -18,7 +18,7 @@
 #include <thread>
 #include <vector>
 
-#include "realsense_srf/realsense_base_hardware.hpp"
+#include "realsense_srf/hardware/realsense_base_hardware.hpp"
 #include "realsense_srf/simulator/depth_model.hpp"
 #include "srf_simulator/mounts/camera_mount.hpp"
 #include "srf_simulator/render/scene_renderer.hpp"

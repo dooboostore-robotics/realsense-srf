@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "realsense_srf/realsense_hardware.hpp"
+#include "realsense_srf/hardware/realsense_hardware.hpp"
 
 // Private: everything RealSenseHardware asks of librealsense. The tests put a fake camera here (tests/test_realsense_hardware.cpp).
 namespace realsense_srf {

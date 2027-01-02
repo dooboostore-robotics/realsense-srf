@@ -73,6 +73,7 @@ RealSenseQtPlugin::RealSenseQtPlugin(std::string status_name, std::string camera
       points_(std::make_shared<LivePoints>()) {}
 
 void RealSenseQtPlugin::initialize(srf_viz::qt::VizHost& host) {
+  host.add_lang(REALSENSE_SRF_LANG);
   host_ = &host;
   host.model().node().subscribe<srf_engine::msgs::DiagnosticArray>(
       "diagnostics",

@@ -23,7 +23,7 @@ flowchart LR
 
 | Part | Code | What it does |
 |---|---|---|
-| link | `src/realsense_link.hpp` · `.cpp` | Everything asked of librealsense: list, open, poll. Decimates, encodes JPEG. The tests put a fake camera here |
+| link | `src/hardware/realsense_link.hpp` · `.cpp` | Everything asked of librealsense: list, open, poll. Decimates, encodes JPEG. The tests put a fake camera here |
 | device | `RealSenseHardware` | Finds, opens and reads the camera, holds the newest frame of each stream, opens it again after a loss |
 | interface | `RealSenseBaseHardware` | What the sensor talks to; `realsense_srf::simulator::SimulatedRealSenseHardware` implements it too |
 | sensor | `RealSenseSensor` | Takes new frames and publishes them, counts fps, publishes `diagnostics` once a second |

@@ -4,7 +4,7 @@
 #   add_subdirectory(<realsense-srf>/simulator ${CMAKE_CURRENT_BINARY_DIR}/realsense_srf_simulator)
 # Adding it twice is safe (the targets are defined once).
 if(TARGET srf_simulator::render AND TARGET realsense_srf::realsense_srf AND NOT TARGET realsense_srf_simulator)
-  add_library(realsense_srf_simulator STATIC src/simulated_realsense_hardware.cpp src/depth_model.cpp)
+  add_library(realsense_srf_simulator STATIC src/hardware/simulated_realsense_hardware.cpp src/depth_model.cpp)
   add_library(realsense_srf::simulator ALIAS realsense_srf_simulator)
   target_include_directories(realsense_srf_simulator PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
   target_link_libraries(realsense_srf_simulator PUBLIC realsense_srf::realsense_srf srf_simulator::srf_simulator srf_simulator::render)

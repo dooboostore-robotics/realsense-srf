@@ -7,8 +7,8 @@
 #include <thread>
 #include <vector>
 
-#include "realsense_link.hpp"
-#include "realsense_srf/realsense_sensor.hpp"
+#include "hardware/realsense_link.hpp"
+#include "realsense_srf/devices/sensor/realsense_sensor.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
 #include "test_framework.hpp"

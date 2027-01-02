@@ -222,7 +222,7 @@ target_link_libraries(my_robot PRIVATE realsense_srf::realsense_srf)
 Add the library to your build as in [Getting started › 7](#7-use-it-in-your-project), then create the node:
 
 ```cpp
-#include "realsense_srf/realsense_hardware.hpp"
+#include "realsense_srf/hardware/realsense_hardware.hpp"
 #include "realsense_srf/nodes/realsense_node.hpp"
 #include "srf_engine/device/device_manager.hpp"  // context.devices()
 
@@ -390,9 +390,9 @@ SLAM with this camera, by path and sensors (success = never more than 30 cm and 
 ## Layout
 
 ```
-include/realsense_srf/  realsense_base_hardware.hpp  realsense_hardware.hpp  realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
+include/realsense_srf/  hardware/realsense_base_hardware.hpp  hardware/realsense_hardware.hpp  devices/sensor/realsense_sensor.hpp  frame_encode.hpp  align_depth.hpp
                         depth_processing.hpp  point_cloud.hpp  nodes/realsense_node.hpp  nodes/depth_processor_node.hpp
-src/                    realsense_hardware.cpp  realsense_link.cpp (librealsense)  realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
+src/                    hardware/realsense_hardware.cpp  hardware/realsense_link.cpp (librealsense)  devices/sensor/realsense_sensor.cpp  frame_encode.cpp  align_depth.cpp  depth_processing.cpp  point_cloud.cpp
                         nodes/realsense_node.cpp  nodes/depth_processor_node.cpp
 docs/                   architecture.md
 tests/                  test_realsense_hardware.cpp (against a fake camera)  test_align_depth.cpp  test_depth_processing.cpp  test_depth_processor_node.cpp  test_point_cloud.cpp  test_realsense_node.cpp

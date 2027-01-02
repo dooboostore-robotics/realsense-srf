@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-#include "realsense_srf/simulator/simulated_realsense_hardware.hpp"
+#include "realsense_srf/simulator/hardware/simulated_realsense_hardware.hpp"
 #include "srf_simulator/scene/sim_ui_plugin.hpp"
 
 class QLabel;

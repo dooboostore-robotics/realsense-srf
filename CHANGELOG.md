@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking**: the headers are in the folders that all drivers have: `realsense_base_hardware.hpp`, `realsense_hardware.hpp` are in `realsense_srf/hardware/`, `realsense_sensor.hpp` is in `realsense_srf/devices/sensor/`. The stand-in of the simulator is in `realsense_srf/simulator/hardware/`. Classes are unchanged.
+- The texts of the viewer plugins are in `configs/lang/` (were in `artifacts/lang/`). A plugin gives the folder to the viewer (`add_lang` of srf-viz), so they are read at start and not built in.
 - Web: the live points in the 3D view go along when the robot or its arm moves between two clouds: the old place stayed until the next cloud came. They are read and drawn by `drawCloudAt` of srf-viz (needs the srf-viz that has it).
 - Web: the panel, the tab and the live points are classes, one a file, given as `export default` (`SrfViz.PluginDefinition` of srf-viz); the names of the elements start with `realsense-srf-`. They look and work as before.
 - Qt: the live points of every App that is drawn, with a column in the table of Apps, as in the web (needs the srf-viz with `AppOverlays::add_column`).

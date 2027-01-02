@@ -3,7 +3,7 @@
 #include <memory>
 #include <string>
 
-#include "realsense_srf/realsense_base_hardware.hpp"
+#include "realsense_srf/hardware/realsense_base_hardware.hpp"
 
 namespace realsense_srf {
 

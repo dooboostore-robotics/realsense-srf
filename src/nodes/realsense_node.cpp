@@ -9,8 +9,8 @@
 #include "realsense_srf/depth_processing.hpp"
 #include "realsense_srf/frame_encode.hpp"
 #include "realsense_srf/point_cloud.hpp"
-#include "realsense_srf/realsense_base_hardware.hpp"
-#include "realsense_srf/realsense_sensor.hpp"
+#include "realsense_srf/hardware/realsense_base_hardware.hpp"
+#include "realsense_srf/devices/sensor/realsense_sensor.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/device/device_manager.hpp"
 

@@ -1,4 +1,4 @@
-#include "realsense_srf/realsense_hardware.hpp"
+#include "realsense_srf/hardware/realsense_hardware.hpp"
 
 #include <algorithm>
 #include <chrono>

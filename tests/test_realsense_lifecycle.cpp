@@ -4,7 +4,7 @@
 #include <atomic>
 
 #include "realsense_srf/nodes/realsense_node.hpp"
-#include "realsense_srf/realsense_base_hardware.hpp"
+#include "realsense_srf/hardware/realsense_base_hardware.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/device/device_manager.hpp"
 #include "test_framework.hpp"

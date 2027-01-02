@@ -15,6 +15,7 @@ RealSenseTuiPlugin::RealSenseTuiPlugin(std::string status_name, std::string menu
 RealSenseTuiPlugin::~RealSenseTuiPlugin() = default;
 
 void RealSenseTuiPlugin::install(srf_viz::tui::App& app) {
+  app.add_lang(REALSENSE_SRF_LANG);
   status_ = std::make_unique<srf_viz::core::DeviceStatus>(app.store(), status_name_);
   const srf_viz::core::DeviceStatus& status = *status_;
   app.navigator().route("realsense", [&status](const srf_viz::core::Params&) { return std::make_unique<RealSensePage>(status); });

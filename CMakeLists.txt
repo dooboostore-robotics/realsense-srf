@@ -39,7 +39,7 @@ option(REALSENSE_SRF_BUILD_TESTS "Build realsense_srf tests" ${PROJECT_IS_TOP_LE
 find_package(JPEG REQUIRED)
 add_library(realsense_srf STATIC
   src/nodes/realsense_node.cpp
-  src/realsense_sensor.cpp
+  src/devices/sensor/realsense_sensor.cpp
   src/frame_encode.cpp
   src/align_depth.cpp
   src/depth_processing.cpp
@@ -82,7 +82,7 @@ if(REALSENSE_SRF_BUILD_HARDWARE)
     endif()
   endif()
   if(_rs2_target)
-    add_library(realsense_srf_hardware STATIC src/realsense_hardware.cpp src/realsense_link.cpp)
+    add_library(realsense_srf_hardware STATIC src/hardware/realsense_hardware.cpp src/hardware/realsense_link.cpp)
     add_library(realsense_srf::hardware ALIAS realsense_srf_hardware)
     target_link_libraries(realsense_srf_hardware PUBLIC realsense_srf ${_rs2_target})
     # Executables that link the device find librealsense2 at run time without LD_LIBRARY_PATH.
@@ -99,7 +99,7 @@ if(REALSENSE_SRF_BUILD_TESTS)
   get_target_property(SRF_ENGINE_SOURCE_DIR srf_engine SOURCE_DIR)  # the engine's test framework (srf-engine/tests)
   enable_testing()
   add_executable(realsense_srf_tests tests/test_align_depth.cpp tests/test_depth_processing.cpp tests/test_depth_processor_node.cpp tests/test_point_cloud.cpp tests/test_realsense_node.cpp tests/test_realsense_lifecycle.cpp
-    src/realsense_hardware.cpp  # the device without librealsense: tests/test_realsense_hardware.cpp (included by test_realsense_lifecycle.cpp) stands in for realsense_link.cpp
+    src/hardware/realsense_hardware.cpp  # the device without librealsense: tests/test_realsense_hardware.cpp (included by test_realsense_lifecycle.cpp) stands in for realsense_link.cpp
     ${SRF_ENGINE_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(realsense_srf_tests PRIVATE ${SRF_ENGINE_SOURCE_DIR}/tests src)
   target_link_libraries(realsense_srf_tests PRIVATE realsense_srf::realsense_srf)

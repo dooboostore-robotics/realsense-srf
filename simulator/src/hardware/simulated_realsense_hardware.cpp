@@ -1,4 +1,4 @@
-#include "realsense_srf/simulator/simulated_realsense_hardware.hpp"
+#include "realsense_srf/simulator/hardware/simulated_realsense_hardware.hpp"
 
 #include <algorithm>
 #include <array>
